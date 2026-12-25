@@ -17,7 +17,7 @@ namespace Kafe.Entites
         public override string UrunDetayiGetir()
         {
             string isiDurumu =SıcakMi ?"Sıcak":"Soğuk";
-            return $"{Ad}({Boyut}-{isiDurumu}-{SatisFiyatı:C2} ";
+            return $"{Ad}({Boyut}-{isiDurumu})-{SatisFiyatı:C2} ";
         }
     }
 }
