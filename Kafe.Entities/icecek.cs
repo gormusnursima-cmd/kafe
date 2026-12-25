@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace Kafe.Entites
+namespace Kafe.Entities
 {
     public class icecek :urun
     {
