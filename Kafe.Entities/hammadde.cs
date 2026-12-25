@@ -10,8 +10,8 @@ namespace Kafe.Entities
         public string Ad { get; set; }
         public string Birim { get; set; }
         public decimal BirimMaliyet { get; set; }
-        private double _stokMiktari;
-        private double StokMiktari
+        public double _stokMiktari;
+        public double StokMiktari
         {
             get { return _stokMiktari; }
         }
