@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
-namespace Kafe.Entites
+namespace Kafe.Entities
 {
     public class Yiyecek : urun
     {
