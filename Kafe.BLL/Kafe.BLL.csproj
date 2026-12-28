@@ -8,7 +8,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Kafe.DAL\Kafe.DAL.csproj" />
-    <ProjectReference Include="..\Kafe.Entites\Kafe.Entities.csproj" />
     <ProjectReference Include="..\Kafe.Entities\Kafe.Entities.csproj" />
   </ItemGroup>
 
