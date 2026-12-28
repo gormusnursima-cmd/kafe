@@ -10,17 +10,14 @@ namespace Kafe.Entities
         public string Ad { get; set; }
         public string Birim { get; set; }
         public decimal BirimMaliyet { get; set; }
-        public double _stokMiktari;
-        public double StokMiktari
-        {
-            get { return _stokMiktari; }
-        }
-        public hammadde(int id, string ad, string birim, double BaslangiçStok, decimal birimMaliyet)
+        public double StokMiktari { get; set; }
+
+        public hammadde(int id, string ad, string birim, double baslangicStok, decimal birimMaliyet)
         {
             Id = id;
             Ad = ad;
             Birim = birim;
-            _stokMiktari = BaslangiçStok >= 0 ? BaslangiçStok : 0;
+            StokMiktari = baslangicStok >= 0 ? baslangicStok : 0;
             BirimMaliyet = birimMaliyet;
         }
     }
