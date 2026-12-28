@@ -13,7 +13,7 @@ namespace Kafe.Entities
         public kullanici (int id,string Ad,string pin,string rol)
         {
             Id = id;
-            Ad = ad;
+            ad = Ad;
             Pin = pin;
             Rol = rol;
         }
