@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace Kafe.Entites
+namespace Kafe.Entities
 {
     public class icecek :urun
     {
@@ -17,7 +17,7 @@ namespace Kafe.Entites
         public override string UrunDetayiGetir()
         {
             string isiDurumu =SıcakMi ?"Sıcak":"Soğuk";
-            return $"{Ad}({Boyut}-{isiDurumu}-{SatisFiyatı:C2} ";
+            return $"{Ad}({Boyut}-{isiDurumu})-{SatisFiyatı:C2} ";
         }
     }
 }

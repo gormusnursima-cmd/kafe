@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 
-namespace Kafe.Entites
+namespace Kafe.Entities
 {
     public class hammadde
     {
@@ -10,17 +10,14 @@ namespace Kafe.Entites
         public string Ad { get; set; }
         public string Birim { get; set; }
         public decimal BirimMaliyet { get; set; }
-        private double _stokMiktari;
-        private double StokMiktari
-        {
-            get { return _stokMiktari; }
-        }
-        public hammadde(int id, string ad, string birim, double BaslangiçStok, decimal birimMaliyet)
+        public double StokMiktari { get; set; }
+
+        public hammadde(int id, string ad, string birim, double baslangicStok, decimal birimMaliyet)
         {
             Id = id;
             Ad = ad;
             Birim = birim;
-            _stokMiktari = BaslangiçStok >= 0 ? BaslangiçStok : 0;
+            StokMiktari = baslangicStok >= 0 ? baslangicStok : 0;
             BirimMaliyet = birimMaliyet;
         }
     }

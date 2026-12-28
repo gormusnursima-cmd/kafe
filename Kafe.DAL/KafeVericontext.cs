@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Text;
-using Kafe.Entites;
+using Kafe.Entities;
 
 namespace Kafe.DAL
 {
@@ -43,6 +43,7 @@ namespace Kafe.DAL
             var latteBuyuk = new icecek(3, "Caffe Latte", 160m, "Büyük", true);
             latteBuyuk.Recete.Add(1, 27);
             latteBuyuk.Recete.Add(2, 320);
+            Urunler.Add(latteBuyuk);
             var LatteKucuk = new icecek(4, " İce Caffe Latte", 115m, "Küçük", false);
             LatteKucuk.Recete.Add(1, 18);
             LatteKucuk.Recete.Add(2, 130);
@@ -74,6 +75,7 @@ namespace Kafe.DAL
             americanoKucuk.Recete.Add(1, 18);
             americanoKucuk.Recete.Add(13, 160);
             americanoKucuk.Recete.Add(14, 120);
+            Urunler.Add(americanoKucuk);
             var americanoOrta = new icecek(11, "İce Americano", 110m, "Orta", false);
             americanoOrta.Recete.Add(1, 18);
             americanoOrta.Recete.Add(13, 270);

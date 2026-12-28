@@ -3,7 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace Kafe.Entites
+namespace Kafe.Entities
 {
     public abstract class urun
     {
