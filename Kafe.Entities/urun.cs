@@ -16,7 +16,7 @@ namespace Kafe.Entities
         {
             Id = id;
             Ad = ad;
-            SatisFiyatı = satisFiyatı;
+            SatisFiyatı = satisFiyatı>=0? satisFiyatı :0;
             Recete = new Dictionary<int, double>();
         }
         public abstract string UrunDetayiGetir();

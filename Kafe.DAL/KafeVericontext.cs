@@ -16,7 +16,7 @@ namespace Kafe.DAL
             Hammeddeler = new List<hammadde>
             {
                 new hammadde(1, "Espresso Çekirdeği", "gram", 10000, 0.85m),
-                new hammadde(2, "Tam Yağlı Süt", "ml", 48000, 0.4m),
+                new hammadde(2, "Tam Yağlı Süt", "ml", 48000, 0.04m),
                 new hammadde(3, "Karamel Şurubu", "ml", 6000, 0.35m),
                 new hammadde(4, "Matcha Tozu", "gram", 200, 1.8m),
                 new hammadde(5, "Filtre Kahve Tozu", "gram", 3000, 0.9m),
@@ -27,8 +27,8 @@ namespace Kafe.DAL
                 new hammadde(10, "Cookie Hamuru", "adet", 100, 50m),
                 new hammadde(11, "Limonlu Cheesecake Hamuru", "adet", 30, 45m),
                 new hammadde(12, "Waffle Hamuru", "adet", 50, 60m),
-                new hammadde(13,"Su","ml",50000,0.1m),
-                new hammadde(14,"Buz","gram",15000,0.1m)
+                new hammadde(13,"Su","ml",50000,0.01m),
+                new hammadde(14,"Buz","gram",15000,0.01m)
             };
             Urunler = new List<urun>();
             var latteKucuk = new icecek(1, "Caffe Latte", 115m, "Küçük", true);
@@ -89,10 +89,12 @@ namespace Kafe.DAL
             var Matcha = new icecek(13, "Matcha", 135m, "Orta", false);
             Matcha.Recete.Add(4, 3);
             Matcha.Recete.Add(13, 75);
+            Matcha.Recete.Add(2, 200);
+            Matcha.Recete.Add(14, 120);
             Urunler.Add(Matcha);
             var caramelMacchiato = new icecek(14, "Karamel Macchiato", 155m, "Orta", false);
             caramelMacchiato.Recete.Add(1, 18);
-            caramelMacchiato.Recete.Add(13, 36);
+            caramelMacchiato.Recete.Add(14, 120);
             caramelMacchiato.Recete.Add(2, 225);
             caramelMacchiato.Recete.Add(3, 20);
             Urunler.Add(caramelMacchiato);
