@@ -47,9 +47,9 @@ namespace Kafe.BLL
             return kalem;
         }
 
-        public Dictionary<int, double> GerekenHammaddeleriHesapla(List<siparisKalemi> kalemler, List<urun> urunler)
+        public List<ReceteKalemi> GerekenHammaddeleriHesapla(List<siparisKalemi> kalemler, List<urun> urunler)
         {
-            Dictionary<int, double> gerekenler = new Dictionary<int, double>();
+            List<ReceteKalemi> gerekenler = new List<ReceteKalemi>();
 
             if (kalemler == null || urunler == null)
             {
@@ -64,27 +64,34 @@ namespace Kafe.BLL
                 }
 
                 urun secilenUrun = _urunManager.UrunBul(urunler, kalem.UrunId);
-                if (secilenUrun == null || secilenUrun.Recete == null)
+                if (secilenUrun == null)
                 {
                     continue;
                 }
 
-                foreach (KeyValuePair<int, double> madde in secilenUrun.Recete)
+                foreach (ReceteKalemi madde in secilenUrun.Recete)
                 {
-                    if (madde.Value <= 0)
+                    if (madde.Miktar <= 0)
                     {
                         continue;
                     }
 
-                    double toplamIhtiyac = madde.Value * kalem.Adet;
+                    double ihtiyac = madde.Miktar * kalem.Adet;
+                    bool bulundu = false;
 
-                    if (gerekenler.ContainsKey(madde.Key))
+                    foreach (ReceteKalemi toplam in gerekenler)
                     {
-                        gerekenler[madde.Key] += toplamIhtiyac;
+                        if (toplam.HammaddeId == madde.HammaddeId)
+                        {
+                            toplam.Miktar += ihtiyac;
+                            bulundu = true;
+                            break;
+                        }
                     }
-                    else
+
+                    if (!bulundu)
                     {
-                        gerekenler[madde.Key] = toplamIhtiyac;
+                        gerekenler.Add(new ReceteKalemi(madde.HammaddeId, ihtiyac));
                     }
                 }
             }
@@ -137,27 +144,27 @@ namespace Kafe.BLL
                 toplamMaliyet += kalem.BirimMaliyet * kalem.Adet;
             }
 
-            Dictionary<int, double> gerekenler = GerekenHammaddeleriHesapla(kalemler, urunler);
+            List<ReceteKalemi> gerekenler = GerekenHammaddeleriHesapla(kalemler, urunler);
 
-            foreach (KeyValuePair<int, double> giris in gerekenler)
+            foreach (ReceteKalemi giris in gerekenler)
             {
-                hammadde malzeme = _urunManager.HammaddeBul(hammaddeler, giris.Key);
+                hammadde malzeme = _urunManager.HammaddeBul(hammaddeler, giris.HammaddeId);
                 if (malzeme == null)
                 {
-                    sonuc.Mesaj = "Reçetedeki hammadde bulunamadı (ID: " + giris.Key + ").";
+                    sonuc.Mesaj = "Reçetedeki hammadde bulunamadı (ID: " + giris.HammaddeId + ").";
                     return sonuc;
                 }
 
-                if (!_stokManager.YeterliStokVarMi(malzeme, giris.Value))
+                if (!_stokManager.YeterliStokVarMi(malzeme, giris.Miktar))
                 {
                     sonuc.Mesaj = "Yetersiz stok: " + malzeme.Ad +
-                        " (Gereken: " + giris.Value + " " + malzeme.Birim +
+                        " (Gereken: " + giris.Miktar + " " + malzeme.Birim +
                         ", Mevcut: " + malzeme.StokMiktari + " " + malzeme.Birim + ").";
                     return sonuc;
                 }
             }
 
-            decimal araToplam = Math.Round(genelToplam / (1m + _kdvOrani), 2);
+            decimal araToplam = _urunManager.IkiBasamagaYuvarla(genelToplam / (1m + _kdvOrani));
             decimal kdvTutari = genelToplam - araToplam;
 
             odeme odeme = _posServisi.OdemeAl(siparisId, genelToplam, odemeYontemi, girilenPin);
@@ -168,10 +175,10 @@ namespace Kafe.BLL
                 return sonuc;
             }
 
-            foreach (KeyValuePair<int, double> giris in gerekenler)
+            foreach (ReceteKalemi giris in gerekenler)
             {
-                hammadde malzeme = _urunManager.HammaddeBul(hammaddeler, giris.Key);
-                _stokManager.StokDus(malzeme, giris.Value);
+                hammadde malzeme = _urunManager.HammaddeBul(hammaddeler, giris.HammaddeId);
+                _stokManager.StokDus(malzeme, giris.Miktar);
             }
 
             List<siparisKalemi> kopyaKalemler = new List<siparisKalemi>();
@@ -201,5 +208,3 @@ namespace Kafe.BLL
         }
     }
 }
-    
-

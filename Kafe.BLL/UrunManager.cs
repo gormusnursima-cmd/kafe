@@ -28,6 +28,19 @@ namespace Kafe.BLL
             }
         }
 
+        private ReceteKalemi ReceteKalemiBul(urun secilenUrun, int hammaddeId)
+        {
+            foreach (ReceteKalemi madde in secilenUrun.Recete)
+            {
+                if (madde.HammaddeId == hammaddeId)
+                {
+                    return madde;
+                }
+            }
+
+            return null;
+        }
+
         public bool ReceteyeHammaddeEkle(urun secilenUrun, int hammaddeId, double miktar)
         {
             if (secilenUrun == null || hammaddeId <= 0 || miktar <= 0)
@@ -35,18 +48,14 @@ namespace Kafe.BLL
                 return false;
             }
 
-            if (secilenUrun.Recete == null)
+            ReceteKalemi mevcut = ReceteKalemiBul(secilenUrun, hammaddeId);
+            if (mevcut != null)
             {
-                secilenUrun.Recete = new Dictionary<int, double>();
-            }
-
-            if (secilenUrun.Recete.ContainsKey(hammaddeId))
-            {
-                secilenUrun.Recete[hammaddeId] = miktar;
+                mevcut.Miktar = miktar;
             }
             else
             {
-                secilenUrun.Recete.Add(hammaddeId, miktar);
+                secilenUrun.Recete.Add(new ReceteKalemi(hammaddeId, miktar));
             }
 
             return true;
@@ -54,17 +63,18 @@ namespace Kafe.BLL
 
         public bool RecetedenHammaddeSil(urun secilenUrun, int hammaddeId)
         {
-            if (secilenUrun == null || secilenUrun.Recete == null)
+            if (secilenUrun == null)
             {
                 return false;
             }
 
-            if (!secilenUrun.Recete.ContainsKey(hammaddeId))
+            ReceteKalemi mevcut = ReceteKalemiBul(secilenUrun, hammaddeId);
+            if (mevcut == null)
             {
                 return false;
             }
 
-            secilenUrun.Recete.Remove(hammaddeId);
+            secilenUrun.Recete.Remove(mevcut);
             return true;
         }
 
@@ -108,20 +118,17 @@ namespace Kafe.BLL
         {
             decimal toplamMaliyet = 0m;
 
-            if (secilenUrun == null || secilenUrun.Recete == null || hammaddeler == null)
+            if (secilenUrun == null || hammaddeler == null)
             {
                 return toplamMaliyet;
             }
 
-            foreach (hammadde h in hammaddeler)
+            foreach (ReceteKalemi madde in secilenUrun.Recete)
             {
-                if (h != null && secilenUrun.Recete.ContainsKey(h.Id))
+                hammadde h = HammaddeBul(hammaddeler, madde.HammaddeId);
+                if (h != null && madde.Miktar > 0)
                 {
-                    double miktar = secilenUrun.Recete[h.Id];
-                    if (miktar > 0)
-                    {
-                        toplamMaliyet += (decimal)miktar * h.BirimMaliyet;
-                    }
+                    toplamMaliyet += (decimal)madde.Miktar * h.BirimMaliyet;
                 }
             }
 
@@ -155,22 +162,19 @@ namespace Kafe.BLL
 
             string ozet = secilenUrun.UrunDetayiGetir();
 
-            if (secilenUrun.Recete == null || secilenUrun.Recete.Count == 0 || hammaddeler == null)
+            if (secilenUrun.Recete.Count == 0 || hammaddeler == null)
             {
                 return ozet + "\nİçerik bilgisi tanımlanmamış.";
             }
 
             ozet += "\nİçindekiler:";
 
-            foreach (hammadde h in hammaddeler)
+            foreach (ReceteKalemi madde in secilenUrun.Recete)
             {
-                if (h != null && secilenUrun.Recete.ContainsKey(h.Id))
+                hammadde h = HammaddeBul(hammaddeler, madde.HammaddeId);
+                if (h != null && madde.Miktar > 0)
                 {
-                    double miktar = secilenUrun.Recete[h.Id];
-                    if (miktar > 0)
-                    {
-                        ozet += "\n- " + h.Ad + ": " + miktar + " " + h.Birim;
-                    }
+                    ozet += "\n- " + h.Ad + ": " + madde.Miktar + " " + h.Birim;
                 }
             }
 
@@ -183,37 +187,18 @@ namespace Kafe.BLL
             {
                 return false;
             }
-
-            if (secilenUrun.Recete == null || secilenUrun.Recete.Count == 0)
+            foreach (ReceteKalemi madde in secilenUrun.Recete)
             {
-                return true;
-            }
-
-            int eslesenSayi = 0;
-
-            foreach (hammadde h in hammaddeler)
-            {
-                if (h != null && secilenUrun.Recete.ContainsKey(h.Id))
+                hammadde h = HammaddeBul(hammaddeler, madde.HammaddeId);
+                if (h == null)
                 {
-                    eslesenSayi++;
-                    double miktar = secilenUrun.Recete[h.Id];
-
-                    if (miktar > 0)
-                    {
-                        double gerekenMiktar = miktar * adet;
-                        if (!_stokManager.YeterliStokVarMi(h, gerekenMiktar))
-                        {
-                            return false;
-                        }
-                    }
+                    return false;
+                }
+                if (madde.Miktar > 0 && !_stokManager.YeterliStokVarMi(h, madde.Miktar * adet))
+                {
+                    return false;
                 }
             }
-
-            if (eslesenSayi < secilenUrun.Recete.Count)
-            {
-                return false;
-            }
-
             return true;
         }
     }

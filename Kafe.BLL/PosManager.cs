@@ -7,7 +7,7 @@ namespace Kafe.BLL
 {
     public class PosManager : IPosServisi
     {
-        private Random _rastgele = new Random();
+        private int _sayac = 100000;
         public odeme OdemeAl(int siparisId, decimal tutar, string yontem, string girilenPin)
         {
             odeme odeme = new odeme();
@@ -72,8 +72,8 @@ namespace Kafe.BLL
 
         private string ProvizyonKoduUret(string onEk)
         {
-            int sayi = _rastgele.Next(100000, 1000000);
-            return onEk + "-" + sayi.ToString();
+            _sayac++;
+            return onEk + "-" + _sayac;
         }
     }
 }
