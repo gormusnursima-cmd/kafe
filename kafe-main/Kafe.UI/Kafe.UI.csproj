@@ -1,0 +1,17 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<OutputType>WinExe</OutputType>
+		<TargetFramework>net10.0-windows</TargetFramework>
+		<Nullable>enable</Nullable>
+		<UseWindowsForms>true</UseWindowsForms>
+		<ImplicitUsings>enable</ImplicitUsings>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\Kafe.BLL\Kafe.BLL.csproj" />
+		<ProjectReference Include="..\Kafe.DAL\Kafe.DAL.csproj" />
+		<ProjectReference Include="..\Kafe.Entities\Kafe.Entities.csproj" />
+	</ItemGroup>
+
+</Project>
