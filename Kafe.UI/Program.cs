@@ -1,4 +1,6 @@
-﻿namespace Kafe.UI
+﻿using Kafe.DAL;
+
+namespace Kafe.UI
 {
     internal static class Program
     {
