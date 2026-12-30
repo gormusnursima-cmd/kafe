@@ -10,6 +10,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\Kafe.BLL\Kafe.BLL.csproj" />
+		<ProjectReference Include="..\Kafe.DAL\Kafe.DAL.csproj" />
 		<ProjectReference Include="..\Kafe.Entities\Kafe.Entities.csproj" />
 	</ItemGroup>
 

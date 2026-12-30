@@ -1,27 +1,43 @@
-﻿using System.Drawing;
+﻿using Kafe.BLL;
+using Kafe.Entities;
+using System.Drawing;
 using System.Windows.Forms;
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Windows.Forms;
+using Kafe.BLL;
+using Kafe.Entities;
 
 namespace Kafe.UI
 {
     public partial class YoneticiGirisFormu : Form
     {
-        private const string VarsayilanPin = "1234";
+        private readonly List<kullanici> _kullanicilar;
+        private readonly KullaniciManager _kullaniciManager;
 
         private TextBox txtPin = null!;
         private Label lblUyari = null!;
 
         public bool GirisBasarili { get; private set; }
+        public kullanici? GirisYapanKullanici { get; private set; }
 
-        public YoneticiGirisFormu()
+        public YoneticiGirisFormu() : this(new List<kullanici>(), new KullaniciManager())
+        {
+        }
+
+        public YoneticiGirisFormu(List<kullanici> kullanicilar, KullaniciManager kullaniciManager)
         {
             InitializeComponent();
+            _kullanicilar = kullanicilar ?? new List<kullanici>();
+            _kullaniciManager = kullaniciManager ?? new KullaniciManager();
             StartPosition = FormStartPosition.CenterParent;
             Load += YoneticiGirisFormu_Load;
         }
 
         private int S(int piksel)
         {
-            return (int)Math.Round(piksel * (DeviceDpi / 96f));
+            return (int)(piksel * (DeviceDpi / 96f) + 0.5f);
         }
 
         private void YoneticiGirisFormu_Load(object? sender, EventArgs e)
@@ -46,7 +62,7 @@ namespace Kafe.UI
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            Text = "Kıyı Kafe POS — Yönetici Girişi";
+            Text = "Soliva Kafe — Yönetici Girişi";
             ClientSize = new Size(S(400), S(290));
 
             Panel pnlUst = new()
@@ -79,13 +95,10 @@ namespace Kafe.UI
 
             Panel pnlKart = new()
             {
-                BackColor = Tema.ArkaPlan,
+                BackColor = Tema.KartArkaPlan,
+                BorderStyle = BorderStyle.FixedSingle,
                 Location = new Point(S(20), S(82)),
                 Size = new Size(S(360), S(188))
-            };
-            pnlKart.Paint += (_, e) =>
-            {
-                Tema.YuvarlatilmisKutuCiz(e.Graphics, pnlKart.ClientRectangle, Tema.KartArkaPlan, Tema.KartKenarlik, S(10));
             };
 
             Label lblPinEtiket = new()
@@ -95,7 +108,7 @@ namespace Kafe.UI
                 Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
                 Location = new Point(S(22), S(18)),
                 Size = new Size(S(316), S(22)),
-                Text = "Yönetici PIN (Demo: 1234)"
+                Text = "Yönetici PIN"
             };
 
             txtPin = new TextBox
@@ -110,7 +123,7 @@ namespace Kafe.UI
             };
             txtPin.KeyPress += (_, e) =>
             {
-                if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar))
+                if (e.KeyChar != '\b' && (e.KeyChar < '0' || e.KeyChar > '9'))
                 {
                     e.Handled = true;
                 }
@@ -141,7 +154,6 @@ namespace Kafe.UI
             btnGiris.MouseEnter += (_, _) => btnGiris.BackColor = Tema.KaramelHover;
             btnGiris.MouseLeave += (_, _) => btnGiris.BackColor = Tema.Karamel;
             btnGiris.Click += BtnGiris_Click;
-            Tema.KoseYuvarlat(btnGiris, S(7));
 
             Button btnIptal = new()
             {
@@ -158,7 +170,6 @@ namespace Kafe.UI
             btnIptal.FlatAppearance.BorderSize = 0;
             btnIptal.MouseEnter += (_, _) => btnIptal.BackColor = Tema.KoyuButonHover;
             btnIptal.MouseLeave += (_, _) => btnIptal.BackColor = Tema.KoyuButon;
-            Tema.KoseYuvarlat(btnIptal, S(7));
 
             pnlKart.Controls.Add(lblPinEtiket);
             pnlKart.Controls.Add(txtPin);
@@ -183,8 +194,8 @@ namespace Kafe.UI
                 return;
             }
 
-            // Geçici demo kontrolü: Kafe.BLL hazır olduğunda burada YoneticiGirisKontrol() çağrılacak.
-            if (girilenPin != VarsayilanPin)
+            kullanici kullanici = _kullaniciManager.GirisYap(_kullanicilar, girilenPin);
+            if (kullanici == null)
             {
                 lblUyari.Text = "Hatalı PIN! Tekrar deneyin.";
                 txtPin.SelectAll();
@@ -192,7 +203,16 @@ namespace Kafe.UI
                 return;
             }
 
+            if (!_kullaniciManager.YoneticiMi(kullanici))
+            {
+                lblUyari.Text = "Bu PIN yönetici yetkisine sahip değil.";
+                txtPin.SelectAll();
+                txtPin.Focus();
+                return;
+            }
+
             GirisBasarili = true;
+            GirisYapanKullanici = kullanici;
             DialogResult = DialogResult.OK;
             Close();
         }

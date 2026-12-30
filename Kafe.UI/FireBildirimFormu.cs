@@ -1,15 +1,23 @@
-﻿using System.Drawing;
+﻿using Kafe.BLL;
+using Kafe.Entities;
+using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
+
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Windows.Forms;
+using Kafe.BLL;
+using Kafe.Entities;
 
 namespace Kafe.UI
 {
     public partial class FireBildirimFormu : Form
     {
-        private static readonly CultureInfo TrKultur = new("tr-TR");
-        private static readonly Color BasariYesili = Color.FromArgb(34, 139, 84);
-
-        private readonly List<HammaddeSecenek> _hammaddeler;
+        private readonly List<hammadde> _hammaddeler;
+        private readonly fireManager _fireManager;
+        private readonly stokManager _stokManager;
 
         private ComboBox cmbHammadde = null!;
         private NumericUpDown numMiktar = null!;
@@ -20,23 +28,26 @@ namespace Kafe.UI
         private Button btnKaydet = null!;
         private Button btnKapat = null!;
 
-        public List<FireSatiri> KaydedilenFireler { get; } = new();
+        public List<fireKaydi> KaydedilenFireler { get; } = new();
 
-        public FireBildirimFormu() : this(null)
+        public FireBildirimFormu()
+            : this(new List<hammadde>(), new fireManager(new stokManager()), new stokManager())
         {
         }
 
-        public FireBildirimFormu(List<HammaddeSecenek>? hammaddeler)
+        public FireBildirimFormu(List<hammadde> hammaddeler, fireManager fireManager, stokManager stokManager)
         {
             InitializeComponent();
-            _hammaddeler = hammaddeler ?? VarsayilanHammaddeleriOlustur();
+            _hammaddeler = hammaddeler ?? new List<hammadde>();
+            _stokManager = stokManager ?? new stokManager();
+            _fireManager = fireManager ?? new fireManager(_stokManager);
             StartPosition = FormStartPosition.CenterParent;
             Load += FireBildirimFormu_Load;
         }
 
         private int S(int piksel)
         {
-            return (int)Math.Round(piksel * (DeviceDpi / 96f));
+            return (int)(piksel * (DeviceDpi / 96f) + 0.5f);
         }
 
         private void FireBildirimFormu_Load(object? sender, EventArgs e)
@@ -63,10 +74,9 @@ namespace Kafe.UI
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            Text = "Kıyı Kafe POS — Fire Bildirimi";
+            Text = "Soliva Kafe — Fire Bildirimi";
             ClientSize = new Size(S(560), S(570));
 
-            // Üst lacivert başlık alanı
             Panel pnlUst = new()
             {
                 BackColor = Tema.UstBar,
@@ -95,16 +105,12 @@ namespace Kafe.UI
             pnlUst.Controls.Add(lblBaslik);
             pnlUst.Controls.Add(lblAltBaslik);
 
-            // Beyaz kart alanı
             Panel pnlKart = new()
             {
-                BackColor = Tema.ArkaPlan,
+                BackColor = Tema.KartArkaPlan,
+                BorderStyle = BorderStyle.FixedSingle,
                 Location = new Point(S(22), S(94)),
                 Size = new Size(S(516), S(454))
-            };
-            pnlKart.Paint += (_, e) =>
-            {
-                Tema.YuvarlatilmisKutuCiz(e.Graphics, pnlKart.ClientRectangle, Tema.KartArkaPlan, Tema.KartKenarlik, S(10));
             };
 
             Label lblHammadde = new()
@@ -114,7 +120,7 @@ namespace Kafe.UI
                 Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
                 Location = new Point(S(24), S(20)),
                 Size = new Size(S(468), S(22)),
-                Text = "Hammadde / Ürün Seçimi"
+                Text = "Hammadde Seçimi"
             };
 
             cmbHammadde = new ComboBox
@@ -124,10 +130,7 @@ namespace Kafe.UI
                 Location = new Point(S(24), S(45)),
                 Size = new Size(S(468), S(32))
             };
-            cmbHammadde.SelectedIndexChanged += (_, _) =>
-            {
-                BirimVeMaliyetiGuncelle();
-            };
+            cmbHammadde.SelectedIndexChanged += (_, _) => BirimVeMaliyetiGuncelle();
 
             Label lblMiktar = new()
             {
@@ -145,7 +148,7 @@ namespace Kafe.UI
                 Font = new Font("Segoe UI", 10.5F),
                 Increment = 1m,
                 Location = new Point(S(24), S(117)),
-                Maximum = 9999m,
+                Maximum = 99999m,
                 Minimum = 0.01m,
                 Size = new Size(S(145), S(30)),
                 Value = 1m
@@ -164,24 +167,14 @@ namespace Kafe.UI
 
             lblMaliyetRozet = new Label
             {
-                BackColor = Tema.KartArkaPlan,
+                BackColor = Tema.ArkaPlan,
+                BorderStyle = BorderStyle.FixedSingle,
                 ForeColor = Tema.Karamel,
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
                 Location = new Point(S(250), S(112)),
                 Size = new Size(S(242), S(38)),
                 Text = "Tahmini Maliyet: 0,00 TL",
                 TextAlign = ContentAlignment.MiddleCenter
-            };
-            lblMaliyetRozet.Paint += (_, e) =>
-            {
-                Tema.YuvarlatilmisKutuCiz(e.Graphics, lblMaliyetRozet.ClientRectangle, Tema.ArkaPlan, Tema.KartKenarlik, S(7));
-                TextRenderer.DrawText(
-                    e.Graphics,
-                    lblMaliyetRozet.Text,
-                    lblMaliyetRozet.Font,
-                    lblMaliyetRozet.ClientRectangle,
-                    lblMaliyetRozet.ForeColor,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             };
 
             Label lblAciklama = new()
@@ -229,7 +222,6 @@ namespace Kafe.UI
             btnKaydet.MouseEnter += (_, _) => btnKaydet.BackColor = Tema.KaramelHover;
             btnKaydet.MouseLeave += (_, _) => btnKaydet.BackColor = Tema.Karamel;
             btnKaydet.Click += BtnKaydet_Click;
-            Tema.KoseYuvarlat(btnKaydet, S(7));
 
             btnKapat = new Button
             {
@@ -246,7 +238,6 @@ namespace Kafe.UI
             btnKapat.FlatAppearance.BorderSize = 0;
             btnKapat.MouseEnter += (_, _) => btnKapat.BackColor = Tema.KoyuButonHover;
             btnKapat.MouseLeave += (_, _) => btnKapat.BackColor = Tema.KoyuButon;
-            Tema.KoseYuvarlat(btnKapat, S(7));
 
             Label lblBilgiNotu = new()
             {
@@ -255,7 +246,7 @@ namespace Kafe.UI
                 Font = new Font("Segoe UI", 8.5F),
                 Location = new Point(S(24), S(402)),
                 Size = new Size(S(468), S(36)),
-                Text = "Not: Kaydedilen fireler stoktan düşülür ve yönetici panelindeki fire raporuna eklenir."
+                Text = "Not: Kaydedilen fireler FireManager üzerinden stoktan düşülür ve yönetici paneline eklenir."
             };
 
             pnlKart.Controls.Add(lblHammadde);
@@ -277,67 +268,92 @@ namespace Kafe.UI
             CancelButton = btnKapat;
         }
 
+        private hammadde? SeciliHammaddeGetir()
+        {
+            int indeks = cmbHammadde.SelectedIndex;
+            if (indeks < 0 || indeks >= _hammaddeler.Count)
+            {
+                return null;
+            }
+            return _hammaddeler[indeks];
+        }
+
         private void ListeyiYenile(int seciliIndeks)
         {
-            cmbHammadde.DataSource = null;
-            cmbHammadde.DataSource = _hammaddeler;
+            cmbHammadde.Items.Clear();
+            foreach (hammadde h in _hammaddeler)
+            {
+                cmbHammadde.Items.Add($"{h.Ad}  (Mevcut: {h.StokMiktari:N2} {h.Birim})");
+            }
+
             if (_hammaddeler.Count > 0)
             {
-                cmbHammadde.SelectedIndex = Math.Clamp(seciliIndeks, 0, _hammaddeler.Count - 1);
+                if (seciliIndeks < 0)
+                {
+                    seciliIndeks = 0;
+                }
+                if (seciliIndeks >= _hammaddeler.Count)
+                {
+                    seciliIndeks = _hammaddeler.Count - 1;
+                }
+                cmbHammadde.SelectedIndex = seciliIndeks;
             }
+
             BirimVeMaliyetiGuncelle();
         }
 
         private void BirimVeMaliyetiGuncelle()
         {
-            if (cmbHammadde.SelectedItem is HammaddeSecenek secili)
+            hammadde? secili = SeciliHammaddeGetir();
+            if (secili != null)
             {
                 lblBirim.Text = secili.Birim;
             }
             else
             {
-                lblBirim.Text = string.Empty;
+                lblBirim.Text = "";
             }
             MaliyetiGuncelle();
         }
 
         private void MaliyetiGuncelle()
         {
-            if (cmbHammadde.SelectedItem is HammaddeSecenek secili)
+            hammadde? secili = SeciliHammaddeGetir();
+            if (secili != null)
             {
-                decimal tutar = Math.Round(numMiktar.Value * secili.BirimMaliyet, 2);
-                lblMaliyetRozet.Text = $"Tahmini Maliyet: {tutar.ToString("N2", TrKultur)} TL";
+                decimal tutar = _fireManager.FireZarariHesapla(secili, (double)numMiktar.Value);
+                lblMaliyetRozet.Text = $"Tahmini Maliyet: {tutar:N2} TL";
             }
             else
             {
                 lblMaliyetRozet.Text = "Tahmini Maliyet: 0,00 TL";
             }
-            lblMaliyetRozet.Invalidate();
         }
 
         private void BtnKaydet_Click(object? sender, EventArgs e)
         {
-            if (cmbHammadde.SelectedItem is not HammaddeSecenek secili)
+            hammadde? secili = SeciliHammaddeGetir();
+            if (secili == null)
             {
-                MesajGoster("Lütfen listeden bir hammadde veya ürün seçin.", false);
+                MesajGoster("Lütfen listeden bir hammadde seçin.", false);
                 return;
             }
 
-            decimal miktar = numMiktar.Value;
+            double miktar = (double)numMiktar.Value;
             if (miktar <= 0)
             {
                 MesajGoster("Fire miktarı 0'dan büyük olmalıdır.", false);
                 return;
             }
 
-            if (miktar > secili.Stok)
+            if (!_stokManager.YeterliStokVarMi(secili, miktar))
             {
-                MesajGoster($"Yetersiz stok! Mevcut miktar: {secili.Stok:N2} {secili.Birim}.", false);
+                MesajGoster($"Yetersiz stok! Mevcut miktar: {secili.StokMiktari:N2} {secili.Birim}.", false);
                 return;
             }
 
             string aciklama = txtAciklama.Text.Trim();
-            if (string.IsNullOrEmpty(aciklama))
+            if (aciklama == "")
             {
                 MesajGoster("Lütfen fire sebebini / açıklamasını yazın.", false);
                 txtAciklama.Focus();
@@ -345,75 +361,29 @@ namespace Kafe.UI
             }
 
             int seciliIndeks = cmbHammadde.SelectedIndex;
-            decimal maliyet = Math.Round(miktar * secili.BirimMaliyet, 2);
-
-            // Geçici demo işlemi: Kafe.BLL hazır olduğunda burada FireBildir() çağrılacak.
-            secili.Stok -= miktar;
-            KaydedilenFireler.Add(new FireSatiri
+            fireKaydi kayit = _fireManager.FireBildir(secili, miktar, aciklama);
+            if (kayit == null)
             {
-                Tarih = DateTime.Now,
-                HammaddeId = secili.Id,
-                HammaddeAdi = secili.Ad,
-                Miktar = miktar,
-                Birim = secili.Birim,
-                Maliyet = maliyet,
-                Aciklama = aciklama
-            });
+                MesajGoster("Fire kaydedilemedi. Stok ve miktar bilgisini kontrol edin.", false);
+                return;
+            }
 
+            KaydedilenFireler.Add(kayit);
             ListeyiYenile(seciliIndeks);
             txtAciklama.Clear();
             numMiktar.Value = 1m;
-            MesajGoster($"Fire kaydedildi: {miktar:N2} {secili.Birim} {secili.Ad} ({maliyet:N2} TL).", true);
+            MesajGoster($"Fire kaydedildi: {kayit.Miktar:N2} {kayit.Birim} {kayit.HammaddeAdi} ({kayit.MaliyetZarari:N2} TL).", true);
         }
 
         private void MesajGoster(string metin, bool basarili)
         {
-            lblMesaj.ForeColor = basarili ? BasariYesili : Tema.KirmiziUyari;
+            lblMesaj.ForeColor = basarili ? Tema.BasariYesili : Tema.KirmiziUyari;
             lblMesaj.Text = metin;
         }
 
-        public static List<HammaddeSecenek> VarsayilanHammaddeleriOlustur()
+        private void FireBildirimFormu_Load_1(object sender, EventArgs e)
         {
-            return new List<HammaddeSecenek>
-            {
-                new() { Id = 1, Ad = "Süt", Birim = "lt", Stok = 20m, KritikStok = 5m, BirimMaliyet = 42m },
-                new() { Id = 2, Ad = "Espresso Çekirdeği", Birim = "gr", Stok = 2500m, KritikStok = 500m, BirimMaliyet = 0.95m },
-                new() { Id = 3, Ad = "Filtre Kahve", Birim = "gr", Stok = 1500m, KritikStok = 300m, BirimMaliyet = 0.80m },
-                new() { Id = 4, Ad = "Matcha Tozu", Birim = "gr", Stok = 400m, KritikStok = 100m, BirimMaliyet = 2.50m },
-                new() { Id = 5, Ad = "Karamel Şurubu", Birim = "ml", Stok = 1000m, KritikStok = 250m, BirimMaliyet = 0.45m },
-                new() { Id = 6, Ad = "Siyah Çay", Birim = "gr", Stok = 1200m, KritikStok = 250m, BirimMaliyet = 0.55m },
-                new() { Id = 7, Ad = "Tereyağlı Kruvasan", Birim = "adet", Stok = 20m, KritikStok = 5m, BirimMaliyet = 48m },
-                new() { Id = 8, Ad = "Brownie", Birim = "adet", Stok = 20m, KritikStok = 5m, BirimMaliyet = 45m },
-                new() { Id = 9, Ad = "Peynirli Sandviç", Birim = "adet", Stok = 20m, KritikStok = 5m, BirimMaliyet = 44m },
-                new() { Id = 10, Ad = "Cookie", Birim = "adet", Stok = 25m, KritikStok = 6m, BirimMaliyet = 38m },
-                new() { Id = 11, Ad = "Limonlu Cheesecake", Birim = "adet", Stok = 15m, KritikStok = 4m, BirimMaliyet = 58m }
-            };
-        }
 
-        public sealed class HammaddeSecenek
-        {
-            public int Id { get; set; }
-            public string Ad { get; set; } = string.Empty;
-            public string Birim { get; set; } = "adet";
-            public decimal Stok { get; set; }
-            public decimal KritikStok { get; set; }
-            public decimal BirimMaliyet { get; set; }
-
-            public override string ToString()
-            {
-                return $"{Ad}  (Mevcut: {Stok.ToString("N2", TrKultur)} {Birim})";
-            }
-        }
-
-        public sealed class FireSatiri
-        {
-            public DateTime Tarih { get; set; }
-            public int HammaddeId { get; set; }
-            public string HammaddeAdi { get; set; } = string.Empty;
-            public decimal Miktar { get; set; }
-            public string Birim { get; set; } = string.Empty;
-            public decimal Maliyet { get; set; }
-            public string Aciklama { get; set; } = string.Empty;
         }
     }
 }

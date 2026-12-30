@@ -47,7 +47,7 @@ namespace Kafe.BLL
             return kalem;
         }
 
-        public List<ReceteKalemi> GerekenHammaddeleriHesapla(List<siparisKalemi> kalemler, List<urun> urunler)
+        public List<ReceteKalemi> GerekenHammaddeleriHesapla(List<siparisKalemi> kalemler, List<urun> urunler, List<hammadde> hammaddeler)
         {
             List<ReceteKalemi> gerekenler = new List<ReceteKalemi>();
 
@@ -144,7 +144,7 @@ namespace Kafe.BLL
                 toplamMaliyet += kalem.BirimMaliyet * kalem.Adet;
             }
 
-            List<ReceteKalemi> gerekenler = GerekenHammaddeleriHesapla(kalemler, urunler);
+            List<ReceteKalemi> gerekenler = GerekenHammaddeleriHesapla(kalemler, urunler,hammaddeler);
 
             foreach (ReceteKalemi giris in gerekenler)
             {

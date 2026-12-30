@@ -1,23 +1,35 @@
-﻿using System.Drawing;
-using System.Globalization;
-using System.Text;
+﻿using System;
+using System.Collections.Generic;
+using System.Drawing;
 using System.Windows.Forms;
+using Kafe.BLL;
+using Kafe.DAL;
+using Kafe.Entities;
 
 namespace Kafe.UI
 {
     public partial class AnaKasaFormu : Form
     {
         private const decimal KdvOrani = 0.10m;
-        private static readonly CultureInfo TrKultur = new("tr-TR");
 
-        private readonly List<UrunSatiri> _tumUrunler = new();
-        private readonly List<SepetKalemi> _sepet = new();
+        private readonly stokManager _stokManager = new();
+        private readonly UrunManager _urunManager;
+        private readonly fireManager _fireManager;
+        private readonly IPosServisi _posServisi = new PosManager();
+        private readonly SiparisManager _siparisManager;
+        private readonly KullaniciManager _kullaniciManager = new();
+        private readonly RaporManager _raporManager = new();
+
+        private List<hammadde> _hammaddeler = new();
+        private List<urun> _tumUrunler = new();
+        private List<kullanici> _kullanicilar = new();
+        private readonly List<siparisKalemi> _sepet = new();
         private readonly Dictionary<int, Label> _kartAdetEtiketleri = new();
         private readonly System.Windows.Forms.Timer _saatTimer = new();
 
-        private readonly List<FireBildirimFormu.HammaddeSecenek> _hammaddeler = FireBildirimFormu.VarsayilanHammaddeleriOlustur();
-        private readonly List<YoneticiPaneliFormu.SatisKaydi> _satisGecmisi = new();
-        private readonly List<FireBildirimFormu.FireSatiri> _fireKayitlari = new();
+        private readonly List<siparis> _satisGecmisi = new();
+        private readonly List<fireKaydi> _fireKayitlari = new();
+        private readonly Dictionary<int, string> _fisMetinleri = new();
 
         private string _seciliKategori = "Tümü";
         private int _siparisNo = 1042;
@@ -26,12 +38,15 @@ namespace Kafe.UI
         public AnaKasaFormu()
         {
             InitializeComponent();
+            _urunManager = new UrunManager(_stokManager);
+            _fireManager = new fireManager(_stokManager);
+            _siparisManager = new SiparisManager(_stokManager, _urunManager, _posServisi);
         }
 
         private void AnaKasaFormu_Load(object? sender, EventArgs e)
         {
             GorunumuHazirla();
-            UrunleriYukle();
+            VerileriYukle();
             SaatGuncelle();
 
             _saatTimer.Interval = 1000;
@@ -54,31 +69,22 @@ namespace Kafe.UI
 
         private int S(int piksel)
         {
-            return (int)Math.Round(piksel * (DeviceDpi / 96f));
+            return (int)(piksel * (DeviceDpi / 96f) + 0.5f);
+        }
+
+        private static int EnBuyuk(int a, int b)
+        {
+            if (a > b)
+            {
+                return a;
+            }
+            return b;
         }
 
         private void GorunumuHazirla()
         {
             btnNavMenu.UseMnemonic = false;
-
-            foreach (Button btn in new[]
-            {
-                btnNavMenu, btnNavFire, btnNavYonetici,
-                btnKatTumu, btnKatSicak, btnKatSoguk, btnKatCay, btnKatYiyecek, btnKatTatli,
-                btnNakitOdeme, btnKartOdeme, btnNfcOdeme
-            })
-            {
-                Tema.KoseYuvarlat(btn, S(7));
-            }
-
-            Tema.KoseYuvarlat(lblSiparisNo, S(6));
-            Tema.KoseYuvarlat(pnlSepetListeKapsayici, S(8));
-            Tema.KoseYuvarlat(pnlOzetKart, S(8));
-
-            pnlAramaKutusu.Paint += (_, e) =>
-            {
-                Tema.YuvarlatilmisKutuCiz(e.Graphics, pnlAramaKutusu.ClientRectangle, Tema.UstBar, Tema.KoyuKenarlik, S(6));
-            };
+            pnlAramaKutusu.BorderStyle = BorderStyle.FixedSingle;
 
             btnNakitOdeme.MouseEnter += (_, _) => btnNakitOdeme.BackColor = Tema.KaramelHover;
             btnNakitOdeme.MouseLeave += (_, _) => btnNakitOdeme.BackColor = Tema.Karamel;
@@ -91,9 +97,16 @@ namespace Kafe.UI
             SiparisBasliginiGuncelle();
         }
 
+        private void VerileriYukle()
+        {
+            _hammaddeler = KafeVericontext.Hammeddeler;
+            _tumUrunler = KafeVericontext.Urunler;
+            _kullanicilar = KafeVericontext.Kullanicilar;
+        }
+
         private void SaatGuncelle()
         {
-            lblTarihSaat.Text = DateTime.Now.ToString("dd.MM.yyyy — HH:mm", TrKultur);
+            lblTarihSaat.Text = DateTime.Now.ToString("dd.MM.yyyy — HH:mm");
         }
 
         private void SiparisBasliginiGuncelle()
@@ -102,32 +115,80 @@ namespace Kafe.UI
             lblSepetBaslik.Text = $"AKTİF SEPET (Sipariş #{_siparisNo})";
         }
 
-        // Geçici örnek ürünler: Kafe.BLL hazır olduğunda bu metot veritabanından/BLL'den çekecek.
-        private void UrunleriYukle()
+        private string UrunEtiketiOlustur(urun u)
         {
-            _tumUrunler.Clear();
-            _tumUrunler.AddRange(new[]
+            if (u is icecek ic && !string.IsNullOrWhiteSpace(ic.Boyut))
             {
-                new UrunSatiri { Id = 1, Ad = "Caffe Latte", AltKategori = "Sıcak Kahve", Kategori = "Sıcak İçecekler", Fiyat = 135m, Stok = 40 },
-                new UrunSatiri { Id = 2, Ad = "Ice Caffe Latte", AltKategori = "Soğuk Kahve", Kategori = "Soğuk İçecekler", Fiyat = 135m, Stok = 40 },
-                new UrunSatiri { Id = 3, Ad = "Filtre Kahve", AltKategori = "Sıcak Kahve", Kategori = "Sıcak İçecekler", Fiyat = 115m, Stok = 40 },
-                new UrunSatiri { Id = 4, Ad = "Ice Americano", AltKategori = "Soğuk Kahve", Kategori = "Soğuk İçecekler", Fiyat = 110m, Stok = 40 },
-                new UrunSatiri { Id = 5, Ad = "Matcha", AltKategori = "Sıcak İçecek", Kategori = "Sıcak İçecekler", Fiyat = 135m, Stok = 25 },
-                new UrunSatiri { Id = 6, Ad = "Karamel Macchiato", AltKategori = "Sıcak Kahve", Kategori = "Sıcak İçecekler", Fiyat = 155m, Stok = 30 },
-                new UrunSatiri { Id = 7, Ad = "Çay", AltKategori = "Çay", Kategori = "Çaylar", Fiyat = 55m, Stok = 60 },
-                new UrunSatiri { Id = 8, Ad = "Tereyağlı Kruvasan", AltKategori = "Unlu Mamul", Kategori = "Yiyecekler", Fiyat = 125m, Stok = 20 },
-                new UrunSatiri { Id = 9, Ad = "Brownie", AltKategori = "Tatlı", Kategori = "Tatlılar", Fiyat = 115m, Stok = 20 },
-                new UrunSatiri { Id = 10, Ad = "Peynirli Sandviç", AltKategori = "Yiyecek", Kategori = "Yiyecekler", Fiyat = 110m, Stok = 20 },
-                new UrunSatiri { Id = 11, Ad = "Cookie", AltKategori = "Tatlı", Kategori = "Tatlılar", Fiyat = 115m, Stok = 25 },
-                new UrunSatiri { Id = 12, Ad = "Limonlu Cheesecake", AltKategori = "Tatlı", Kategori = "Tatlılar", Fiyat = 145m, Stok = 15 }
-            });
+                return $"{u.Ad} ({ic.Boyut})";
+            }
+            return u.Ad ?? "";
+        }
+
+        private string UrunKategorisiGetir(urun u)
+        {
+            string ad = (u.Ad ?? "").ToLower();
+            if (u is icecek ic)
+            {
+                if (ad.Contains("çay") || ad.Contains("cay"))
+                {
+                    return "Çaylar";
+                }
+                return ic.SıcakMi ? "Sıcak İçecekler" : "Soğuk İçecekler";
+            }
+
+            if (ad.Contains("brownie") || ad.Contains("cookie") || ad.Contains("cheesecake")
+                || ad.Contains("waffle") || ad.Contains("tatlı") || ad.Contains("tatli")
+                || ad.Contains("pasta") || ad.Contains("kek"))
+            {
+                return "Tatlılar";
+            }
+
+            return "Yiyecekler";
+        }
+
+        private string UrunAltKategorisiGetir(urun u)
+        {
+            string ad = (u.Ad ?? "").ToLower();
+            if (u is icecek ic)
+            {
+                string boyut = !string.IsNullOrWhiteSpace(ic.Boyut) ? $" • {ic.Boyut}" : "";
+                if (ad.Contains("çay") || ad.Contains("cay"))
+                {
+                    return $"Çay{boyut}";
+                }
+                return (ic.SıcakMi ? "Sıcak İçecek" : "Soğuk İçecek") + boyut;
+            }
+
+            return UrunKategorisiGetir(u) == "Tatlılar" ? "Tatlı" : "Yiyecek";
+        }
+
+        private siparisKalemi? SepetKalemiBul(int urunId)
+        {
+            foreach (siparisKalemi s in _sepet)
+            {
+                if (s.UrunId == urunId)
+                {
+                    return s;
+                }
+            }
+            return null;
+        }
+
+        private int SepettekiAdetiGetir(int urunId)
+        {
+            siparisKalemi? kalem = SepetKalemiBul(urunId);
+            if (kalem == null)
+            {
+                return 0;
+            }
+            return kalem.Adet;
         }
 
         private void KategoriButonu_Click(object? sender, EventArgs e)
         {
-            if (sender is Button btn && btn.Tag is string kategori)
+            if (sender is Button btn && btn.Tag != null)
             {
-                _seciliKategori = kategori;
+                _seciliKategori = btn.Tag.ToString() ?? "Tümü";
                 KategoriStilleriniGuncelle();
                 UrunKartlariniOlustur();
             }
@@ -138,7 +199,7 @@ namespace Kafe.UI
             Button[] butonlar = { btnKatTumu, btnKatSicak, btnKatSoguk, btnKatCay, btnKatYiyecek, btnKatTatli };
             foreach (Button btn in butonlar)
             {
-                bool aktif = btn.Tag is string kat && kat == _seciliKategori;
+                bool aktif = btn.Tag != null && btn.Tag.ToString() == _seciliKategori;
                 btn.BackColor = aktif ? Tema.Karamel : Tema.KoyuSekme;
                 btn.ForeColor = aktif ? Tema.YaziAcik : Tema.YaziAcikSoluk;
                 btn.Font = new Font("Segoe UI", 9F, aktif ? FontStyle.Bold : FontStyle.Regular);
@@ -156,20 +217,23 @@ namespace Kafe.UI
             flpUrunler.Controls.Clear();
             _kartAdetEtiketleri.Clear();
 
-            string arama = txtUrunAra.Text.Trim().ToLower(TrKultur);
+            string arama = txtUrunAra.Text.Trim().ToLower();
 
-            IEnumerable<UrunSatiri> filtrelenmis = _tumUrunler.Where(u =>
+            foreach (urun u in _tumUrunler)
             {
-                bool kategoriUygun = _seciliKategori == "Tümü" || u.Kategori == _seciliKategori;
+                string kategori = UrunKategorisiGetir(u);
+                string altKategori = UrunAltKategorisiGetir(u);
+                string ad = UrunEtiketiOlustur(u);
+
+                bool kategoriUygun = _seciliKategori == "Tümü" || kategori == _seciliKategori;
                 bool aramaUygun = string.IsNullOrEmpty(arama)
-                    || u.Ad.ToLower(TrKultur).Contains(arama)
-                    || u.AltKategori.ToLower(TrKultur).Contains(arama);
-                return kategoriUygun && aramaUygun;
-            });
+                    || ad.ToLower().Contains(arama)
+                    || altKategori.ToLower().Contains(arama);
 
-            foreach (UrunSatiri urun in filtrelenmis)
-            {
-                flpUrunler.Controls.Add(TekUrunKartiOlustur(urun));
+                if (kategoriUygun && aramaUygun)
+                {
+                    flpUrunler.Controls.Add(TekUrunKartiOlustur(u));
+                }
             }
 
             if (flpUrunler.Controls.Count == 0)
@@ -189,23 +253,19 @@ namespace Kafe.UI
             UrunKartlariniOlculendir();
         }
 
-        private Control TekUrunKartiOlustur(UrunSatiri urun)
+        private Control TekUrunKartiOlustur(urun secilenUrun)
         {
             int kartW = S(200);
             int kartH = S(142);
 
-            KartPanel kart = new()
+            Panel kart = new()
             {
-                BackColor = Tema.ArkaPlan,
+                BackColor = Tema.KartArkaPlan,
+                BorderStyle = BorderStyle.FixedSingle,
                 Size = new Size(kartW, kartH),
                 Margin = new Padding(0, 0, S(12), S(10)),
                 Cursor = Cursors.Hand,
-                Tag = urun.Id
-            };
-
-            kart.Paint += (_, e) =>
-            {
-                Tema.YuvarlatilmisKutuCiz(e.Graphics, kart.ClientRectangle, Tema.KartArkaPlan, Tema.KartKenarlik, S(10));
+                Tag = secilenUrun.Id
             };
 
             Label lblAltKat = new()
@@ -215,7 +275,7 @@ namespace Kafe.UI
                 Font = new Font("Segoe UI", 8.5F),
                 Location = new Point(S(14), S(10)),
                 Size = new Size(kartW - S(28), S(17)),
-                Text = urun.AltKategori,
+                Text = UrunAltKategorisiGetir(secilenUrun),
                 Cursor = Cursors.Hand
             };
 
@@ -226,34 +286,37 @@ namespace Kafe.UI
                 Font = new Font("Segoe UI", 10.5F, FontStyle.Bold),
                 Location = new Point(S(14), S(28)),
                 Size = new Size(kartW - S(28), S(25)),
-                Text = urun.Ad,
+                Text = UrunEtiketiOlustur(secilenUrun),
                 AutoEllipsis = true,
                 Cursor = Cursors.Hand
             };
 
             Label lblFiyat = new()
             {
-                BackColor = Tema.KartArkaPlan,
+                BackColor = Tema.Karamel,
                 ForeColor = Tema.YaziAcik,
                 Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
                 Location = new Point(S(14), S(58)),
                 Size = new Size(S(96), S(26)),
-                Text = ParaFormatla(urun.Fiyat),
+                Text = ParaFormatla(secilenUrun.SatisFiyatı),
                 TextAlign = ContentAlignment.MiddleCenter,
                 Cursor = Cursors.Hand
             };
 
-            lblFiyat.Paint += (_, e) =>
+            Button btnBilgi = new()
             {
-                Tema.YuvarlatilmisKutuCiz(e.Graphics, lblFiyat.ClientRectangle, Tema.Karamel, null, S(6));
-                TextRenderer.DrawText(
-                    e.Graphics,
-                    lblFiyat.Text,
-                    lblFiyat.Font,
-                    lblFiyat.ClientRectangle,
-                    lblFiyat.ForeColor,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                BackColor = Tema.ArkaPlan,
+                ForeColor = Tema.YaziKoyu,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                FlatStyle = FlatStyle.Flat,
+                Location = new Point(kartW - S(42), S(58)),
+                Size = new Size(S(28), S(26)),
+                Text = "i",
+                Cursor = Cursors.Hand
             };
+            btnBilgi.FlatAppearance.BorderSize = 1;
+            btnBilgi.FlatAppearance.BorderColor = Tema.KartKenarlik;
+            btnBilgi.Click += (_, _) => UrunIcerikGoster(secilenUrun);
 
             Button btnEksi = new()
             {
@@ -267,15 +330,15 @@ namespace Kafe.UI
                 Cursor = Cursors.Hand
             };
             btnEksi.FlatAppearance.BorderSize = 0;
-            Tema.KoseYuvarlat(btnEksi, S(6));
-            btnEksi.Click += (_, _) => SepettenAzalt(urun.Id);
+            btnEksi.Click += (_, _) => SepettenAzalt(secilenUrun.Id);
 
-            int mevcutAdet = _sepet.FirstOrDefault(x => x.UrunId == urun.Id)?.Adet ?? 0;
+            int mevcutAdet = SepettekiAdetiGetir(secilenUrun.Id);
 
             Label lblAdet = new()
             {
                 Name = "lblAdet",
-                BackColor = Tema.KartArkaPlan,
+                BackColor = Tema.ArkaPlan,
+                BorderStyle = BorderStyle.FixedSingle,
                 ForeColor = mevcutAdet > 0 ? Tema.Karamel : Tema.YaziKoyu,
                 Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
                 Location = new Point(S(58), S(96)),
@@ -283,20 +346,7 @@ namespace Kafe.UI
                 Text = mevcutAdet.ToString(),
                 TextAlign = ContentAlignment.MiddleCenter
             };
-            lblAdet.Paint += (_, e) =>
-            {
-                int adetDeger = int.TryParse(lblAdet.Text, out int v) ? v : 0;
-                Color kenar = adetDeger > 0 ? Tema.Karamel : Tema.KartKenarlik;
-                Tema.YuvarlatilmisKutuCiz(e.Graphics, lblAdet.ClientRectangle, Tema.KartArkaPlan, kenar, S(6));
-                TextRenderer.DrawText(
-                    e.Graphics,
-                    lblAdet.Text,
-                    lblAdet.Font,
-                    lblAdet.ClientRectangle,
-                    lblAdet.ForeColor,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            };
-            _kartAdetEtiketleri[urun.Id] = lblAdet;
+            _kartAdetEtiketleri[secilenUrun.Id] = lblAdet;
 
             Button btnArti = new()
             {
@@ -311,18 +361,17 @@ namespace Kafe.UI
                 Cursor = Cursors.Hand
             };
             btnArti.FlatAppearance.BorderSize = 0;
-            Tema.KoseYuvarlat(btnArti, S(6));
-            btnArti.Click += (_, _) => SepeteEkle(urun.Id);
+            btnArti.Click += (_, _) => SepeteEkle(secilenUrun.Id);
 
-            void KartaTiklandi(object? _, EventArgs __) => SepeteEkle(urun.Id);
-            kart.Click += KartaTiklandi;
-            lblAltKat.Click += KartaTiklandi;
-            lblAd.Click += KartaTiklandi;
-            lblFiyat.Click += KartaTiklandi;
+            kart.Click += (_, _) => SepeteEkle(secilenUrun.Id);
+            lblAltKat.Click += (_, _) => SepeteEkle(secilenUrun.Id);
+            lblAd.Click += (_, _) => SepeteEkle(secilenUrun.Id);
+            lblFiyat.Click += (_, _) => SepeteEkle(secilenUrun.Id);
 
             kart.Controls.Add(lblAltKat);
             kart.Controls.Add(lblAd);
             kart.Controls.Add(lblFiyat);
+            kart.Controls.Add(btnBilgi);
             kart.Controls.Add(btnEksi);
             kart.Controls.Add(lblAdet);
             kart.Controls.Add(btnArti);
@@ -331,16 +380,31 @@ namespace Kafe.UI
             {
                 lblAltKat.Width = kart.Width - S(28);
                 lblAd.Width = kart.Width - S(28);
-                lblAdet.Width = Math.Max(S(36), kart.Width - S(116));
+                btnBilgi.Left = kart.Width - S(42);
+                lblAdet.Width = EnBuyuk(S(36), kart.Width - S(116));
                 btnArti.Left = kart.Width - S(50);
             };
 
             return kart;
         }
 
+        private void UrunIcerikGoster(urun secilenUrun)
+        {
+            string ozet = _urunManager.UrunIcerikOzetiGetir(secilenUrun, _hammaddeler);
+            MessageBox.Show(ozet, $"Ürün İçeriği — {UrunEtiketiOlustur(secilenUrun)}", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
         private void UrunKartlariniOlculendir()
         {
-            List<KartPanel> kartlar = flpUrunler.Controls.OfType<KartPanel>().ToList();
+            List<Panel> kartlar = new();
+            foreach (Control ctrl in flpUrunler.Controls)
+            {
+                if (ctrl is Panel p)
+                {
+                    kartlar.Add(p);
+                }
+            }
+
             if (kartlar.Count == 0)
             {
                 return;
@@ -349,34 +413,64 @@ namespace Kafe.UI
             int bosluk = S(12);
             int kullanilabilir = flpUrunler.ClientSize.Width - flpUrunler.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - S(2);
             int kolon = kullanilabilir >= S(740) ? 4 : (kullanilabilir >= S(520) ? 3 : 2);
-            int kartGenislik = Math.Max(S(165), (kullanilabilir - (kolon * bosluk)) / kolon);
+            int kartGenislik = EnBuyuk(S(165), (kullanilabilir - (kolon * bosluk)) / kolon);
             int kartYukseklik = S(142);
 
             flpUrunler.SuspendLayout();
-            foreach (KartPanel kart in kartlar)
+            foreach (Panel kart in kartlar)
             {
                 kart.Size = new Size(kartGenislik, kartYukseklik);
-                kart.Invalidate(true);
             }
             flpUrunler.ResumeLayout();
         }
 
         private void SepeteEkle(int urunId)
         {
-            UrunSatiri? urun = _tumUrunler.FirstOrDefault(u => u.Id == urunId);
-            if (urun == null)
+            urun secilenUrun = _urunManager.UrunBul(_tumUrunler, urunId);
+            if (secilenUrun == null)
             {
                 return;
             }
 
-            SepetKalemi? mevcut = _sepet.FirstOrDefault(s => s.UrunId == urunId);
+            siparisKalemi? mevcut = SepetKalemiBul(urunId);
             int yeniAdet = (mevcut?.Adet ?? 0) + 1;
 
-            if (yeniAdet > urun.Stok)
+            List<siparisKalemi> testSepet = new();
+            foreach (siparisKalemi s in _sepet)
             {
-                MessageBox.Show($"{urun.Ad} için stok yetersiz! (Mevcut stok: {urun.Stok})", "Stok Uyarısı", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                siparisKalemi kopya = new();
+                kopya.UrunId = s.UrunId;
+                kopya.UrunAdi = s.UrunAdi;
+                kopya.Adet = s.UrunId == urunId ? yeniAdet : s.Adet;
+                kopya.BirimSatisFiyati = s.BirimSatisFiyati;
+                kopya.BirimMaliyet = s.BirimMaliyet;
+                testSepet.Add(kopya);
             }
+
+            if (mevcut == null)
+            {
+                siparisKalemi? testKalem = _siparisManager.KalemOlustur(secilenUrun, yeniAdet, _hammaddeler);
+                if (testKalem == null)
+                {
+                    return;
+                }
+                testSepet.Add(testKalem);
+            }
+            List<ReceteKalemi> gerekenler = _siparisManager.GerekenHammaddeleriHesapla(testSepet, _tumUrunler, _hammaddeler);
+            foreach (ReceteKalemi r in gerekenler)
+            {
+                hammadde h = _urunManager.HammaddeBul(_hammaddeler, r.HammaddeId);
+                if (h != null && !_stokManager.YeterliStokVarMi(h, r.Miktar))
+                {
+                    MessageBox.Show(
+                        $"Yetersiz stok: {h.Ad}\r\nGereken: {r.Miktar:N2} {h.Birim} — Mevcut: {h.StokMiktari:N2} {h.Birim}",
+                        "Stok Uyarısı",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                    return;
+                }
+
+        }
 
             if (mevcut != null)
             {
@@ -384,13 +478,11 @@ namespace Kafe.UI
             }
             else
             {
-                _sepet.Add(new SepetKalemi
+                siparisKalemi? yeniKalem = _siparisManager.KalemOlustur(secilenUrun, 1, _hammaddeler);
+                if (yeniKalem != null)
                 {
-                    UrunId = urun.Id,
-                    UrunAdi = urun.Ad,
-                    BirimFiyat = urun.Fiyat,
-                    Adet = 1
-                });
+                    _sepet.Add(yeniKalem);
+                }
             }
 
             SepetiYenile();
@@ -398,7 +490,7 @@ namespace Kafe.UI
 
         private void SepettenAzalt(int urunId)
         {
-            SepetKalemi? mevcut = _sepet.FirstOrDefault(s => s.UrunId == urunId);
+            siparisKalemi? mevcut = SepetKalemiBul(urunId);
             if (mevcut == null)
             {
                 return;
@@ -418,7 +510,11 @@ namespace Kafe.UI
 
         private void SepettenSatirSil(int urunId)
         {
-            _sepet.RemoveAll(s => s.UrunId == urunId);
+            siparisKalemi? mevcut = SepetKalemiBul(urunId);
+            if (mevcut != null)
+            {
+                _sepet.Remove(mevcut);
+            }
             SepetiYenile();
         }
 
@@ -437,15 +533,15 @@ namespace Kafe.UI
                     ForeColor = Tema.YaziSoluk,
                     Font = new Font("Segoe UI", 9.5F),
                     TextAlign = ContentAlignment.MiddleCenter,
-                    Size = new Size(Math.Max(S(200), flpSepetListesi.ClientSize.Width - S(8)), S(90))
+                    Size = new Size(EnBuyuk(S(200), flpSepetListesi.ClientSize.Width - S(8)), S(90))
                 };
                 flpSepetListesi.Controls.Add(lblBos);
             }
             else
             {
-                foreach (SepetKalemi kalem in _sepet)
+                foreach (siparisKalemi kalem in _sepet)
                 {
-                    decimal satirTutar = kalem.BirimFiyat * kalem.Adet;
+                    decimal satirTutar = kalem.BirimSatisFiyati * kalem.Adet;
                     genelToplam += satirTutar;
                     flpSepetListesi.Controls.Add(SepetSatiriOlustur(kalem, satirTutar));
                 }
@@ -454,16 +550,19 @@ namespace Kafe.UI
             flpSepetListesi.ResumeLayout();
             SepetSatirlariniOlculendir();
 
-            foreach (var cift in _kartAdetEtiketleri)
+            foreach (urun u in _tumUrunler)
             {
-                int adet = _sepet.FirstOrDefault(s => s.UrunId == cift.Key)?.Adet ?? 0;
-                cift.Value.Text = adet.ToString();
-                cift.Value.ForeColor = adet > 0 ? Tema.Karamel : Tema.YaziKoyu;
-                cift.Value.Invalidate();
+                if (_kartAdetEtiketleri.ContainsKey(u.Id))
+                {
+                    int adet = SepettekiAdetiGetir(u.Id);
+                    Label lbl = _kartAdetEtiketleri[u.Id];
+                    lbl.Text = adet.ToString();
+                    lbl.ForeColor = adet > 0 ? Tema.Karamel : Tema.YaziKoyu;
+                }
             }
 
             _sonGenelToplam = genelToplam;
-            decimal araToplam = Math.Round(genelToplam / (1m + KdvOrani), 2);
+            decimal araToplam = _urunManager.IkiBasamagaYuvarla(genelToplam / (1m + KdvOrani));
             decimal kdv = genelToplam - araToplam;
 
             lblAraToplamDeger.Text = ParaFormatla(araToplam);
@@ -471,9 +570,9 @@ namespace Kafe.UI
             lblGenelToplamDeger.Text = ParaFormatla(genelToplam);
         }
 
-        private Control SepetSatiriOlustur(SepetKalemi kalem, decimal satirTutar)
+        private Control SepetSatiriOlustur(siparisKalemi kalem, decimal satirTutar)
         {
-            int genislik = Math.Max(S(240), flpSepetListesi.ClientSize.Width - S(4));
+            int genislik = EnBuyuk(S(240), flpSepetListesi.ClientSize.Width - S(4));
 
             Panel satir = new()
             {
@@ -482,10 +581,12 @@ namespace Kafe.UI
                 Margin = new Padding(0, 0, 0, S(2)),
                 Tag = kalem.UrunId
             };
-            satir.Paint += (_, e) =>
+
+            Panel cizgi = new()
             {
-                using Pen kalemCizgi = new(Tema.SepetCizgi, 1);
-                e.Graphics.DrawLine(kalemCizgi, 0, satir.Height - 1, satir.Width, satir.Height - 1);
+                BackColor = Tema.SepetCizgi,
+                Dock = DockStyle.Bottom,
+                Height = 1
             };
 
             Label lblAd = new()
@@ -531,21 +632,21 @@ namespace Kafe.UI
             satir.Controls.Add(lblAd);
             satir.Controls.Add(lblTutar);
             satir.Controls.Add(btnSil);
+            satir.Controls.Add(cizgi);
             return satir;
         }
 
         private void SepetSatirlariniOlculendir()
         {
-            int genislik = Math.Max(S(220), flpSepetListesi.ClientSize.Width - S(4));
+            int genislik = EnBuyuk(S(220), flpSepetListesi.ClientSize.Width - S(4));
             foreach (Control ctrl in flpSepetListesi.Controls)
             {
                 if (ctrl is Panel satir)
                 {
                     satir.Width = genislik;
-                    if (satir.Controls["lblAd"] is Label ad) ad.Width = Math.Max(S(80), genislik - S(132));
+                    if (satir.Controls["lblAd"] is Label ad) ad.Width = EnBuyuk(S(80), genislik - S(132));
                     if (satir.Controls["lblTutar"] is Label tutar) tutar.Left = genislik - S(124);
                     if (satir.Controls["btnSil"] is Button sil) sil.Left = genislik - S(32);
-                    satir.Invalidate();
                 }
             }
         }
@@ -560,18 +661,18 @@ namespace Kafe.UI
             else if (e.KeyCode == Keys.F6)
             {
                 e.Handled = true;
-                OdemeBaslat("Kart / PIN");
+                OdemeBaslat("KartPIN");
             }
             else if (e.KeyCode == Keys.F7)
             {
                 e.Handled = true;
-                OdemeBaslat("Temassız NFC");
+                OdemeBaslat("Temassiz");
             }
         }
 
         private void btnNakitOdeme_Click(object? sender, EventArgs e) => OdemeBaslat("Nakit");
-        private void btnKartOdeme_Click(object? sender, EventArgs e) => OdemeBaslat("Kart / PIN");
-        private void btnNfcOdeme_Click(object? sender, EventArgs e) => OdemeBaslat("Temassız NFC");
+        private void btnKartOdeme_Click(object? sender, EventArgs e) => OdemeBaslat("KartPIN");
+        private void btnNfcOdeme_Click(object? sender, EventArgs e) => OdemeBaslat("Temassiz");
 
         private void OdemeBaslat(string yontem)
         {
@@ -581,27 +682,19 @@ namespace Kafe.UI
                 return;
             }
 
-            List<PosOdemeFormu.OzetKalem> ozetKalemler = _sepet
-                .Select(s => new PosOdemeFormu.OzetKalem
-                {
-                    UrunAdi = s.UrunAdi,
-                    Adet = s.Adet,
-                    BirimFiyat = s.BirimFiyat
-                })
-                .ToList();
+            using PosOdemeFormu odemeFormu = new(
+                _siparisNo,
+                _sepet,
+                _tumUrunler,
+                _hammaddeler,
+                _siparisManager,
+                _urunManager,
+                yontem);
 
-            using PosOdemeFormu odemeFormu = new(_siparisNo, _sonGenelToplam, yontem, ozetKalemler);
-            if (odemeFormu.ShowDialog(this) == DialogResult.OK)
+            if (odemeFormu.ShowDialog(this) == DialogResult.OK && odemeFormu.OlusanSiparis != null)
             {
-                _satisGecmisi.Add(new YoneticiPaneliFormu.SatisKaydi
-                {
-                    SiparisNo = _siparisNo,
-                    Tarih = odemeFormu.SonOdemeZamani,
-                    OdemeYontemi = odemeFormu.SecilenOdemeYontemi,
-                    OnayKodu = odemeFormu.OnayKodu,
-                    Tutar = _sonGenelToplam,
-                    FisMetni = odemeFormu.FisMetni
-                });
+                _satisGecmisi.Add(odemeFormu.OlusanSiparis);
+                _fisMetinleri[odemeFormu.OlusanSiparis.Id] = odemeFormu.FisMetni;
 
                 _siparisNo++;
                 _sepet.Clear();
@@ -638,81 +731,70 @@ namespace Kafe.UI
                 return;
             }
 
-            StringBuilder fis = new();
-            fis.AppendLine("====== KIYI KAFE POS v1.0 ======");
-            fis.AppendLine($"Sipariş No: #{_siparisNo}");
-            fis.AppendLine($"Tarih: {DateTime.Now.ToString("dd.MM.yyyy HH:mm", TrKultur)}");
-            fis.AppendLine($"Çalışan: {lblCalisan.Text.Replace("Çalışan: ", "")}");
-            fis.AppendLine("--------------------------------");
-            foreach (SepetKalemi kalem in _sepet)
+            string fis = "";
+            fis += "====== SOLİVA KAFE POS ======\r\n";
+            fis += $"Sipariş No: #{_siparisNo}\r\n";
+            fis += $"Tarih: {DateTime.Now:dd.MM.yyyy HH:mm}\r\n";
+            fis += $"Çalışan: {lblCalisan.Text.Replace("Çalışan: ", "")}\r\n";
+            fis += "-----------------------------\r\n";
+            foreach (siparisKalemi kalem in _sepet)
             {
-                fis.AppendLine($"{kalem.Adet}x {kalem.UrunAdi,-18} {ParaFormatla(kalem.BirimFiyat * kalem.Adet)}");
+                string ad = kalem.UrunAdi ?? "";
+                fis += $"{kalem.Adet}x {ad.PadRight(20)} {ParaFormatla(kalem.BirimSatisFiyati * kalem.Adet)}\r\n";
             }
-            fis.AppendLine("--------------------------------");
-            fis.AppendLine($"Ara Toplam:          {lblAraToplamDeger.Text}");
-            fis.AppendLine($"KDV (%10):           {lblKdvDeger.Text}");
-            fis.AppendLine($"GENEL TOPLAM:        {lblGenelToplamDeger.Text}");
-            fis.AppendLine("================================");
+            fis += "-----------------------------\r\n";
+            fis += $"Ara Toplam:          {lblAraToplamDeger.Text}\r\n";
+            fis += $"KDV (%10):           {lblKdvDeger.Text}\r\n";
+            fis += $"GENEL TOPLAM:        {lblGenelToplamDeger.Text}\r\n";
+            fis += "=============================";
 
-            MessageBox.Show(fis.ToString(), "Bilgi Fişi Önizleme", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(fis, "Bilgi Fişi Önizleme", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void btnNavMenu_Click(object? sender, EventArgs e)
         {
-            // Zaten Menü & Kasa ekranındayız.
         }
 
         private void btnNavFire_Click(object? sender, EventArgs e)
         {
-            using FireBildirimFormu fireFormu = new(_hammaddeler);
+            using FireBildirimFormu fireFormu = new(_hammaddeler, _fireManager, _stokManager);
             fireFormu.ShowDialog(this);
 
             if (fireFormu.KaydedilenFireler.Count > 0)
             {
-                _fireKayitlari.AddRange(fireFormu.KaydedilenFireler);
+                foreach (fireKaydi kayit in fireFormu.KaydedilenFireler)
+                {
+                    _fireKayitlari.Add(kayit);
+                }
             }
         }
 
         private void btnNavYonetici_Click(object? sender, EventArgs e)
         {
-            using YoneticiGirisFormu girisFormu = new();
+            using YoneticiGirisFormu girisFormu = new(_kullanicilar, _kullaniciManager);
             if (girisFormu.ShowDialog(this) == DialogResult.OK && girisFormu.GirisBasarili)
             {
-                using YoneticiPaneliFormu panelFormu = new(_hammaddeler, _satisGecmisi, _fireKayitlari);
+                using YoneticiPaneliFormu panelFormu = new(
+                    _hammaddeler,
+                    _tumUrunler,
+                    _satisGecmisi,
+                    _fireKayitlari,
+                    _fisMetinleri,
+                    _stokManager,
+                    _fireManager,
+                    _urunManager,
+                    _raporManager);
                 panelFormu.ShowDialog(this);
             }
         }
 
+        private void flpUrunler_Paint(object sender, PaintEventArgs e)
+        {
+        }
+
         private static string ParaFormatla(decimal tutar)
         {
-            return $"{tutar.ToString("N2", TrKultur)} TL";
-        }
-
-        private sealed class KartPanel : Panel
-        {
-            public KartPanel()
-            {
-                DoubleBuffered = true;
-                ResizeRedraw = true;
-            }
-        }
-
-        private sealed class UrunSatiri
-        {
-            public int Id { get; set; }
-            public string Ad { get; set; } = string.Empty;
-            public string AltKategori { get; set; } = string.Empty;
-            public string Kategori { get; set; } = string.Empty;
-            public decimal Fiyat { get; set; }
-            public int Stok { get; set; }
-        }
-
-        private sealed class SepetKalemi
-        {
-            public int UrunId { get; set; }
-            public string UrunAdi { get; set; } = string.Empty;
-            public decimal BirimFiyat { get; set; }
-            public int Adet { get; set; }
+            return $"{tutar:N2} TL";
         }
     }
 }

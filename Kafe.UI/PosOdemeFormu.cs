@@ -1,20 +1,25 @@
-﻿using System.Drawing;
+﻿using Kafe.BLL;
+using Kafe.Entities;
+using System.Drawing;
 using System.Globalization;
 using System.Text;
 using System.Windows.Forms;
+using System;
+using System.Collections.Generic;
+
 
 namespace Kafe.UI
 {
     public partial class PosOdemeFormu : Form
     {
-        private const decimal KdvOrani = 0.10m;
-        private static readonly CultureInfo TrKultur = new("tr-TR");
-        private static readonly Color BasariYesili = Color.FromArgb(34, 139, 84);
-
         private readonly int _siparisNo;
         private readonly decimal _genelToplam;
         private readonly string _baslangicYontemi;
-        private readonly List<OzetKalem> _kalemler;
+        private readonly List<siparisKalemi> _kalemler;
+        private readonly List<urun> _urunler;
+        private readonly List<hammadde> _hammaddeler;
+        private readonly SiparisManager _siparisManager;
+        private readonly UrunManager _urunManager;
 
         private string _aktifYontem = "Nakit";
 
@@ -35,31 +40,69 @@ namespace Kafe.UI
 
         private Label lblNfcUyari = null!;
 
-        public string SecilenOdemeYontemi { get; private set; } = "Nakit";
         public decimal VerilenNakit { get; private set; }
         public decimal ParaUstu { get; private set; }
-        public string OnayKodu { get; private set; } = string.Empty;
-        public DateTime SonOdemeZamani { get; private set; }
-        public string FisMetni { get; private set; } = string.Empty;
+        public siparis? OlusanSiparis { get; private set; }
+        public odeme? OlusanOdeme { get; private set; }
+        public string FisMetni { get; private set; } = "";
 
-        public PosOdemeFormu() : this(1042, 0m, "Nakit", null)
+        public PosOdemeFormu()
+            : this(
+                1042,
+                new List<siparisKalemi>(),
+                new List<urun>(),
+                new List<hammadde>(),
+                new SiparisManager(new stokManager(), new UrunManager(new stokManager()), new PosManager()),
+                new UrunManager(new stokManager()),
+                "Nakit")
         {
         }
 
-        public PosOdemeFormu(int siparisNo, decimal genelToplam, string baslangicYontemi, List<OzetKalem>? kalemler = null)
+        public PosOdemeFormu(
+            int siparisNo,
+            List<siparisKalemi> kalemler,
+            List<urun> urunler,
+            List<hammadde> hammaddeler,
+            SiparisManager siparisManager,
+            UrunManager urunManager,
+            string baslangicYontemi)
         {
             InitializeComponent();
             _siparisNo = siparisNo;
-            _genelToplam = genelToplam;
+            _kalemler = kalemler ?? new List<siparisKalemi>();
+            _urunler = urunler ?? new List<urun>();
+            _hammaddeler = hammaddeler ?? new List<hammadde>();
+            _siparisManager = siparisManager;
+            _urunManager = urunManager;
             _baslangicYontemi = string.IsNullOrWhiteSpace(baslangicYontemi) ? "Nakit" : baslangicYontemi;
-            _kalemler = kalemler ?? new List<OzetKalem>();
+
+            decimal toplam = 0m;
+            foreach (siparisKalemi kalem in _kalemler)
+            {
+                toplam += kalem.BirimSatisFiyati * kalem.Adet;
+            }
+            _genelToplam = toplam;
+
             StartPosition = FormStartPosition.CenterParent;
             Load += PosOdemeFormu_Load;
         }
 
         private int S(int piksel)
         {
-            return (int)Math.Round(piksel * (DeviceDpi / 96f));
+            return (int)(piksel * (DeviceDpi / 96f) + 0.5f);
+        }
+
+        private decimal AraliktaTut(decimal deger, decimal min, decimal max)
+        {
+            if (deger < min)
+            {
+                return min;
+            }
+            if (deger > max)
+            {
+                return max;
+            }
+            return deger;
         }
 
         private void PosOdemeFormu_Load(object? sender, EventArgs e)
@@ -86,10 +129,9 @@ namespace Kafe.UI
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            Text = "Kıyı Kafe POS — Ödeme Ekranı";
+            Text = "Soliva Kafe POS — Ödeme Ekranı";
             ClientSize = new Size(S(600), S(540));
 
-            // Üst lacivert başlık alanı
             Panel pnlUst = new()
             {
                 BackColor = Tema.UstBar,
@@ -118,19 +160,20 @@ namespace Kafe.UI
             pnlUst.Controls.Add(lblBaslik);
             pnlUst.Controls.Add(lblAltBaslik);
 
-            // Sipariş ve toplam özet kartı
             Panel pnlOzet = new()
             {
-                BackColor = Tema.ArkaPlan,
+                BackColor = Tema.KartArkaPlan,
+                BorderStyle = BorderStyle.FixedSingle,
                 Location = new Point(S(22), S(84)),
                 Size = new Size(S(556), S(56))
             };
-            pnlOzet.Paint += (_, e) =>
-            {
-                Tema.YuvarlatilmisKutuCiz(e.Graphics, pnlOzet.ClientRectangle, Tema.KartArkaPlan, Tema.KartKenarlik, S(8));
-            };
 
-            int toplamAdet = _kalemler.Sum(k => k.Adet);
+            int toplamAdet = 0;
+            foreach (siparisKalemi k in _kalemler)
+            {
+                toplamAdet += k.Adet;
+            }
+
             string siparisBilgi = toplamAdet > 0
                 ? $"Sipariş #{_siparisNo}  •  {toplamAdet} ürün"
                 : $"Sipariş #{_siparisNo}";
@@ -160,7 +203,6 @@ namespace Kafe.UI
             pnlOzet.Controls.Add(lblOzetSiparis);
             pnlOzet.Controls.Add(lblOzetToplam);
 
-            // Ödeme yöntemi sekme butonları
             Panel pnlSekmeler = new()
             {
                 BackColor = Tema.ArkaPlan,
@@ -173,23 +215,19 @@ namespace Kafe.UI
             btnSekmeNfc = SekmeButonuOlustur("Temassız NFC", S(378), S(178));
 
             btnSekmeNakit.Click += (_, _) => SekmeSec("Nakit");
-            btnSekmeKart.Click += (_, _) => SekmeSec("Kart / PIN");
-            btnSekmeNfc.Click += (_, _) => SekmeSec("Temassız NFC");
+            btnSekmeKart.Click += (_, _) => SekmeSec("KartPIN");
+            btnSekmeNfc.Click += (_, _) => SekmeSec("Temassiz");
 
             pnlSekmeler.Controls.Add(btnSekmeNakit);
             pnlSekmeler.Controls.Add(btnSekmeKart);
             pnlSekmeler.Controls.Add(btnSekmeNfc);
 
-            // Beyaz içerik kartı
             Panel pnlIcerik = new()
             {
-                BackColor = Tema.ArkaPlan,
+                BackColor = Tema.KartArkaPlan,
+                BorderStyle = BorderStyle.FixedSingle,
                 Location = new Point(S(22), S(204)),
                 Size = new Size(S(556), S(270))
-            };
-            pnlIcerik.Paint += (_, e) =>
-            {
-                Tema.YuvarlatilmisKutuCiz(e.Graphics, pnlIcerik.ClientRectangle, Tema.KartArkaPlan, Tema.KartKenarlik, S(10));
             };
 
             pnlNakit = NakitPaneliOlustur();
@@ -200,14 +238,13 @@ namespace Kafe.UI
             pnlIcerik.Controls.Add(pnlKart);
             pnlIcerik.Controls.Add(pnlNfc);
 
-            // Alt bilgi ve vazgeç butonu
             Label lblAltBilgi = new()
             {
                 ForeColor = Tema.YaziSoluk,
                 Font = new Font("Segoe UI", 8.5F),
                 Location = new Point(S(22), S(486)),
                 Size = new Size(S(396), S(38)),
-                Text = "ESC ile iptal edebilirsiniz. Ödeme onaylandığında bilgi fişi oluşturulur.",
+                Text = "ESC ile iptal edebilirsiniz. Ödeme onaylandığında stoktan otomatik düşülür.",
                 TextAlign = ContentAlignment.MiddleLeft
             };
 
@@ -226,7 +263,6 @@ namespace Kafe.UI
             btnIptal.FlatAppearance.BorderSize = 0;
             btnIptal.MouseEnter += (_, _) => btnIptal.BackColor = Tema.KoyuButonHover;
             btnIptal.MouseLeave += (_, _) => btnIptal.BackColor = Tema.KoyuButon;
-            Tema.KoseYuvarlat(btnIptal, S(7));
 
             Controls.Add(lblAltBilgi);
             Controls.Add(btnIptal);
@@ -252,7 +288,6 @@ namespace Kafe.UI
                 Text = yazi
             };
             btn.FlatAppearance.BorderSize = 0;
-            Tema.KoseYuvarlat(btn, S(7));
             return btn;
         }
 
@@ -286,30 +321,19 @@ namespace Kafe.UI
                 Size = new Size(S(220), S(34)),
                 TextAlign = HorizontalAlignment.Right
             };
-            numVerilen.Value = Math.Clamp(_genelToplam, numVerilen.Minimum, numVerilen.Maximum);
+            numVerilen.Value = AraliktaTut(_genelToplam, numVerilen.Minimum, numVerilen.Maximum);
             numVerilen.ValueChanged += (_, _) => ParaUstuGuncelle();
 
             lblParaUstuKutusu = new Label
             {
-                BackColor = Tema.KartArkaPlan,
-                ForeColor = BasariYesili,
+                BackColor = Tema.ArkaPlan,
+                BorderStyle = BorderStyle.FixedSingle,
+                ForeColor = Tema.BasariYesili,
                 Font = new Font("Segoe UI", 11F, FontStyle.Bold),
                 Location = new Point(S(240), S(22)),
                 Size = new Size(S(288), S(50)),
                 Text = "Para Üstü: 0,00 TL",
                 TextAlign = ContentAlignment.MiddleCenter
-            };
-            lblParaUstuKutusu.Paint += (_, e) =>
-            {
-                Color kenar = numVerilen.Value >= _genelToplam ? BasariYesili : Tema.KirmiziUyari;
-                Tema.YuvarlatilmisKutuCiz(e.Graphics, lblParaUstuKutusu.ClientRectangle, Tema.ArkaPlan, kenar, S(8));
-                TextRenderer.DrawText(
-                    e.Graphics,
-                    lblParaUstuKutusu.Text,
-                    lblParaUstuKutusu.Font,
-                    lblParaUstuKutusu.ClientRectangle,
-                    lblParaUstuKutusu.ForeColor,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             };
 
             Label lblHizli = new()
@@ -322,18 +346,12 @@ namespace Kafe.UI
                 Text = "Hızlı Tutar Seçimi:"
             };
 
-            (string Etiket, decimal Tutar)[] hizliTutarlar =
-            {
-                ("Tam", _genelToplam),
-                ("100 TL", 100m),
-                ("200 TL", 200m),
-                ("500 TL", 500m),
-                ("1000 TL", 1000m)
-            };
+            string[] etiketler = { "Tam", "100 TL", "200 TL", "500 TL", "1000 TL" };
+            decimal[] tutarlar = { _genelToplam, 100m, 200m, 500m, 1000m };
 
-            for (int i = 0; i < hizliTutarlar.Length; i++)
+            for (int i = 0; i < etiketler.Length; i++)
             {
-                decimal tutar = hizliTutarlar[i].Tutar;
+                decimal tutar = tutarlar[i];
                 Button btnHizli = new()
                 {
                     BackColor = Tema.KoyuSekme,
@@ -343,17 +361,16 @@ namespace Kafe.UI
                     ForeColor = Tema.YaziAcik,
                     Location = new Point(i * S(107), S(96)),
                     Size = new Size(S(99), S(36)),
-                    Text = hizliTutarlar[i].Etiket
+                    Text = etiketler[i]
                 };
                 btnHizli.FlatAppearance.BorderSize = 0;
                 btnHizli.MouseEnter += (_, _) => btnHizli.BackColor = Tema.KoyuButonHover;
                 btnHizli.MouseLeave += (_, _) => btnHizli.BackColor = Tema.KoyuSekme;
                 btnHizli.Click += (_, _) =>
                 {
-                    numVerilen.Value = Math.Clamp(tutar, numVerilen.Minimum, numVerilen.Maximum);
+                    numVerilen.Value = AraliktaTut(tutar, numVerilen.Minimum, numVerilen.Maximum);
                     ParaUstuGuncelle();
                 };
-                Tema.KoseYuvarlat(btnHizli, S(6));
                 panel.Controls.Add(btnHizli);
             }
 
@@ -420,7 +437,7 @@ namespace Kafe.UI
             };
             txtPin.KeyPress += (_, e) =>
             {
-                if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar))
+                if (e.KeyChar != '\b' && (e.KeyChar < '0' || e.KeyChar > '9'))
                 {
                     e.Handled = true;
                 }
@@ -433,7 +450,7 @@ namespace Kafe.UI
                 Font = new Font("Segoe UI", 8.5F),
                 Location = new Point(0, S(120)),
                 Size = new Size(S(254), S(54)),
-                Text = "Demo modu: herhangi bir 4 haneli PIN ile ödeme onaylanır."
+                Text = "Herhangi bir 4 haneli rakam PIN ile POS simülasyonu onaylanır."
             };
 
             Button btnKartOnay = OnayButonuOlustur("KART / PIN ONAYLA", 0, S(184), S(246));
@@ -462,7 +479,6 @@ namespace Kafe.UI
                 btnTus.MouseEnter += (_, _) => btnTus.BackColor = Tema.KoyuButonHover;
                 btnTus.MouseLeave += (_, _) => btnTus.BackColor = varsayilanRenk;
                 btnTus.Click += (_, _) => TusTakimi_Click(tus);
-                Tema.KoseYuvarlat(btnTus, S(7));
                 panel.Controls.Add(btnTus);
             }
 
@@ -485,13 +501,10 @@ namespace Kafe.UI
 
             Panel pnlNfcKutu = new()
             {
-                BackColor = Tema.KartArkaPlan,
+                BackColor = Tema.ArkaPlan,
+                BorderStyle = BorderStyle.FixedSingle,
                 Location = new Point(S(64), S(10)),
                 Size = new Size(S(400), S(106))
-            };
-            pnlNfcKutu.Paint += (_, e) =>
-            {
-                Tema.YuvarlatilmisKutuCiz(e.Graphics, pnlNfcKutu.ClientRectangle, Tema.ArkaPlan, Tema.Karamel, S(12), 2);
             };
 
             Label lblNfcIkon = new()
@@ -533,7 +546,7 @@ namespace Kafe.UI
             lblNfcUyari = new Label
             {
                 BackColor = Tema.KartArkaPlan,
-                ForeColor = BasariYesili,
+                ForeColor = Tema.BasariYesili,
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
                 Location = new Point(S(24), S(150)),
                 Size = new Size(S(480), S(26)),
@@ -566,19 +579,19 @@ namespace Kafe.UI
             btn.FlatAppearance.BorderSize = 0;
             btn.MouseEnter += (_, _) => btn.BackColor = Tema.KaramelHover;
             btn.MouseLeave += (_, _) => btn.BackColor = Tema.Karamel;
-            Tema.KoseYuvarlat(btn, S(7));
             return btn;
         }
 
         private void SekmeSec(string yontem)
         {
-            if (yontem.Contains("Kart", StringComparison.OrdinalIgnoreCase) || yontem.Contains("PIN", StringComparison.OrdinalIgnoreCase))
+            string kucuk = yontem.ToLower();
+            if (kucuk.Contains("kart") || kucuk.Contains("pin"))
             {
-                _aktifYontem = "Kart / PIN";
+                _aktifYontem = "KartPIN";
             }
-            else if (yontem.Contains("NFC", StringComparison.OrdinalIgnoreCase) || yontem.Contains("Temassız", StringComparison.OrdinalIgnoreCase))
+            else if (kucuk.Contains("nfc") || kucuk.Contains("temass"))
             {
-                _aktifYontem = "Temassız NFC";
+                _aktifYontem = "Temassiz";
             }
             else
             {
@@ -586,8 +599,8 @@ namespace Kafe.UI
             }
 
             bool nakit = _aktifYontem == "Nakit";
-            bool kart = _aktifYontem == "Kart / PIN";
-            bool nfc = _aktifYontem == "Temassız NFC";
+            bool kart = _aktifYontem == "KartPIN";
+            bool nfc = _aktifYontem == "Temassiz";
 
             pnlNakit.Visible = nakit;
             pnlKart.Visible = kart;
@@ -619,18 +632,18 @@ namespace Kafe.UI
             decimal fark = numVerilen.Value - _genelToplam;
             if (fark >= 0)
             {
-                lblParaUstuKutusu.ForeColor = BasariYesili;
+                lblParaUstuKutusu.ForeColor = Tema.BasariYesili;
                 lblParaUstuKutusu.Text = $"Para Üstü: {ParaFormatla(fark)}";
-                lblNakitUyari.Text = string.Empty;
+                lblNakitUyari.Text = "";
             }
             else
             {
+                decimal eksik = -fark;
                 lblParaUstuKutusu.ForeColor = Tema.KirmiziUyari;
-                lblParaUstuKutusu.Text = $"Eksik: {ParaFormatla(Math.Abs(fark))}";
+                lblParaUstuKutusu.Text = $"Eksik: {ParaFormatla(eksik)}";
                 lblNakitUyari.ForeColor = Tema.KirmiziUyari;
                 lblNakitUyari.Text = "Alınan tutar toplam tutardan az olamaz.";
             }
-            lblParaUstuKutusu.Invalidate();
         }
 
         private void TusTakimi_Click(string tus)
@@ -643,7 +656,7 @@ namespace Kafe.UI
             {
                 if (txtPin.Text.Length > 0)
                 {
-                    txtPin.Text = txtPin.Text[..^1];
+                    txtPin.Text = txtPin.Text.Substring(0, txtPin.Text.Length - 1);
                 }
             }
             else if (txtPin.Text.Length < 4)
@@ -653,6 +666,24 @@ namespace Kafe.UI
 
             txtPin.SelectionStart = txtPin.Text.Length;
             txtPin.Focus();
+        }
+
+        private bool PinRakamMi(string pin)
+        {
+            if (pin.Length != 4)
+            {
+                return false;
+            }
+
+            foreach (char karakter in pin)
+            {
+                if (karakter < '0' || karakter > '9')
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private void BtnNakitOnay_Click(object? sender, EventArgs e)
@@ -667,13 +698,13 @@ namespace Kafe.UI
 
             VerilenNakit = numVerilen.Value;
             ParaUstu = numVerilen.Value - _genelToplam;
-            OdemeTamamla("Nakit");
+            OdemeTamamla("Nakit", "");
         }
 
         private void BtnKartOnay_Click(object? sender, EventArgs e)
         {
             string pin = txtPin.Text.Trim();
-            if (pin.Length != 4 || !pin.All(char.IsDigit))
+            if (!PinRakamMi(pin))
             {
                 lblKartUyari.ForeColor = Tema.KirmiziUyari;
                 lblKartUyari.Text = "Lütfen tam olarak 4 haneli rakamdan oluşan PIN girin.";
@@ -681,52 +712,66 @@ namespace Kafe.UI
                 return;
             }
 
-            OdemeTamamla("Kart / PIN");
+            OdemeTamamla("KartPIN", pin);
         }
 
         private void BtnNfcOnay_Click(object? sender, EventArgs e)
         {
-            lblNfcUyari.Text = "Temassız ödeme onaylandı.";
-            OdemeTamamla("Temassız NFC");
+            lblNfcUyari.Text = "Temassız ödeme onaylanıyor...";
+            OdemeTamamla("Temassiz", "");
         }
 
-        private void OdemeTamamla(string yontem)
+        private void OdemeTamamla(string bllYontem, string girilenPin)
         {
-            // Geçici demo onayı: Kafe.BLL hazır olduğunda burada SatisVeOdemeYap() çağrılacak.
-            SecilenOdemeYontemi = yontem;
-            SonOdemeZamani = DateTime.Now;
-            OnayKodu = $"POS-{_siparisNo}-{SonOdemeZamani:HHmmss}";
+            SiparisSonucu sonuc = _siparisManager.SiparisTamamla(
+                _siparisNo,
+                _kalemler,
+                _urunler,
+                _hammaddeler,
+                bllYontem,
+                girilenPin);
 
-            decimal araToplam = Math.Round(_genelToplam / (1m + KdvOrani), 2);
-            decimal kdv = _genelToplam - araToplam;
-
-            StringBuilder fis = new();
-            fis.AppendLine("====== KIYI KAFE POS v1.0 ======");
-            fis.AppendLine($"Sipariş No: #{_siparisNo}");
-            fis.AppendLine($"Onay Kodu:  {OnayKodu}");
-            fis.AppendLine($"Tarih:      {SonOdemeZamani.ToString("dd.MM.yyyy HH:mm", TrKultur)}");
-            fis.AppendLine($"Ödeme Tipi: {yontem}");
-            fis.AppendLine("--------------------------------");
-
-            foreach (OzetKalem kalem in _kalemler)
+            if (sonuc == null || !sonuc.BasariliMi || sonuc.Siparis == null)
             {
-                decimal satirTutar = kalem.BirimFiyat * kalem.Adet;
-                fis.AppendLine($"{kalem.Adet}x {kalem.UrunAdi,-18} {ParaFormatla(satirTutar)}");
+                string hataMesaji = sonuc != null ? sonuc.Mesaj : "Ödeme tamamlanamadı.";
+                MessageBox.Show(hataMesaji, "Ödeme Başarısız", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
             }
 
-            fis.AppendLine("--------------------------------");
-            fis.AppendLine($"Ara Toplam:   {ParaFormatla(araToplam)}");
-            fis.AppendLine($"KDV (%10):    {ParaFormatla(kdv)}");
-            fis.AppendLine($"GENEL TOPLAM: {ParaFormatla(_genelToplam)}");
+            OlusanSiparis = sonuc.Siparis;
+            OlusanOdeme = sonuc.Odeme;
 
-            if (yontem == "Nakit")
+            string fis = "";
+            fis += "====== SOLİVA KAFE POS ======\r\n";
+            fis += $"Sipariş No: #{OlusanSiparis.Id}\r\n";
+            fis += $"Onay Kodu:  {OlusanSiparis.ProvizyonKodu}\r\n";
+            fis += $"Tarih:      {OlusanSiparis.Tarih:dd.MM.yyyy HH:mm}\r\n";
+            fis += $"Ödeme Tipi: {OlusanSiparis.OdemeYontemi}\r\n";
+            fis += "-----------------------------\r\n";
+
+            if (OlusanSiparis.Kalemler != null)
             {
-                fis.AppendLine($"Alınan Nakit: {ParaFormatla(VerilenNakit)}");
-                fis.AppendLine($"Para Üstü:    {ParaFormatla(ParaUstu)}");
+                foreach (siparisKalemi kalem in OlusanSiparis.Kalemler)
+                {
+                    decimal satirTutar = kalem.BirimSatisFiyati * kalem.Adet;
+                    string ad = kalem.UrunAdi ?? "";
+                    fis += $"{kalem.Adet}x {ad.PadRight(20)} {ParaFormatla(satirTutar)}\r\n";
+                }
             }
 
-            fis.AppendLine("================================");
-            FisMetni = fis.ToString();
+            fis += "-----------------------------\r\n";
+            fis += $"Ara Toplam:   {ParaFormatla(OlusanSiparis.AraToplam)}\r\n";
+            fis += $"KDV (%10):    {ParaFormatla(OlusanSiparis.KdvTutari)}\r\n";
+            fis += $"GENEL TOPLAM: {ParaFormatla(OlusanSiparis.GenelToplam)}\r\n";
+
+            if (bllYontem == "Nakit")
+            {
+                fis += $"Alınan Nakit: {ParaFormatla(VerilenNakit)}\r\n";
+                fis += $"Para Üstü:    {ParaFormatla(ParaUstu)}\r\n";
+            }
+
+            fis += "=============================";
+            FisMetni = fis;
 
             MessageBox.Show(FisMetni, "Ödeme Onaylandı — Satış Fişi", MessageBoxButtons.OK, MessageBoxIcon.Information);
             DialogResult = DialogResult.OK;
@@ -735,14 +780,12 @@ namespace Kafe.UI
 
         private static string ParaFormatla(decimal tutar)
         {
-            return $"{tutar.ToString("N2", TrKultur)} TL";
+            return $"{tutar:N2} TL";
         }
 
-        public sealed class OzetKalem
+        private void PosOdemeFormu_Load_1(object sender, EventArgs e)
         {
-            public string UrunAdi { get; set; } = string.Empty;
-            public int Adet { get; set; }
-            public decimal BirimFiyat { get; set; }
+
         }
     }
 }
