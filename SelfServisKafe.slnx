@@ -1,8 +1,15 @@
 <Solution>
-  <Folder Name="/src/">
+  <Folder Name="/src/" />
+  <Folder Name="/src/BLL/">
     <Project Path="Kafe.BLL/Kafe.BLL.csproj" />
+  </Folder>
+  <Folder Name="/src/Dal/">
     <Project Path="Kafe.DAL/Kafe.DAL.csproj" />
+  </Folder>
+  <Folder Name="/src/Entities/">
     <Project Path="Kafe.Entities/Kafe.Entities.csproj" />
+  </Folder>
+  <Folder Name="/src/UI/">
     <Project Path="Kafe.UI/Kafe.UI.csproj" />
   </Folder>
 </Solution>
